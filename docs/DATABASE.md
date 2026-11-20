@@ -6,19 +6,23 @@
 erDiagram
     MEDIA {
         String id PK
+        String title
         String type
         String filename
         String mime_type
         Int size_bytes
         String sha256
         String storage_path
+        String bundle_path
         String text_content
+        String created_by
         DateTime created_at
     }
     PLAYLIST {
         String id PK
         String name
         Int version
+        Boolean is_default
         DateTime updated_at
     }
     PLAYLIST_ITEM {
@@ -30,21 +34,39 @@ erDiagram
     }
     SCHEDULE {
         String id PK
+        String name
         String playlist_id FK
         DateTime start_at
         DateTime end_at
         Int priority
         Boolean is_active
+        String created_by
+        DateTime created_at
     }
     CLIENT {
         String id PK
+        String device_fingerprint UK
         String device_name
-        String pairing_code
+        String app_version
+        String pairing_code UK
         String status
-        String token_hash
+        String token_hash UK
         DateTime pairing_expires_at
+        DateTime approved_at
+        String approved_by
+        DateTime last_seen_at
         DateTime last_sync_at
         String last_manifest_hash
+    }
+    AUDIT_LOG {
+        String id PK
+        String actor_type
+        String actor_id
+        String action
+        String target_type
+        String target_id
+        Json detail
+        DateTime created_at
     }
     PLAYLIST ||--o{ PLAYLIST_ITEM : "berisi"
     MEDIA ||--o{ PLAYLIST_ITEM : "dipakai"
@@ -54,80 +76,138 @@ erDiagram
 ## 2. Definisi Tabel
 
 ### 2.1 MEDIA
-Menyimpan metadata semua aset (DEC-002: `VIDEO`, `IMAGE`, `TEXT`, `HTML`). Berkas fisik di local filesystem (`storage_path`); `sha256` dipakai client untuk mendeteksi perubahan (DEC-001).
+Menyimpan metadata semua aset (DEC-002: `VIDEO`, `IMAGE`, `TEXT`, `HTML`). Berkas fisik di local filesystem (`storage_path`); `bundle_path` untuk hasil ekstrak zip HTML; `sha256` dipakai client untuk mendeteksi perubahan (DEC-001, DEC-012).
 
 | Kolom | Tipe | Constraint | Keterangan |
 |:---|:---|:---|:---|
-| id | uuid | PK | |
+| id | uuid | PK | Identifier unik media |
+| title | text | NOT NULL | Judul tampilan media |
 | type | enum MediaType | NOT NULL | `VIDEO`/`IMAGE`/`TEXT`/`HTML` |
-| filename | text | NOT NULL | |
-| mime_type | text | NOT NULL | validasi tipe |
-| size_bytes | int | NOT NULL | |
-| sha256 | text | UNIQUE, NOT NULL | kunci diff sync |
-| storage_path | text | NOT NULL | path lokal |
-| text_content | text | NULL | untuk `TEXT` |
-| created_at | timestamptz | NOT NULL, default now | |
+| filename | text | NOT NULL | Nama berkas asli |
+| mime_type | text | NOT NULL | MIME type hasil validasi magic bytes |
+| size_bytes | int | NOT NULL | Ukuran berkas dalam bytes |
+| sha256 | text | UNIQUE, NOT NULL | Hash kunci diff sync & dedup |
+| storage_path | text | NOT NULL | Path penyimpanan lokal di server |
+| bundle_path | text | NULL | Path direktori hasil ekstrak HTML |
+| text_content | text | NULL | Teks judul + isi untuk tipe `TEXT` |
+| created_by | text | NOT NULL | Clerk User ID pembuat |
+| created_at | timestamptz | NOT NULL, default now | Waktu unggah |
 
 Index: `idx_media_type (type)`, `idx_media_created (created_at desc)`.
 
 ### 2.2 PLAYLIST & PLAYLIST_ITEM
-`PLAYLIST.version` dinaikkan setiap item berubah; dipakai membentuk `manifest_hash`. `PLAYLIST_ITEM.position` unik per playlist.
+`PLAYLIST.version` dinaikkan setiap item berubah; dipakai membentuk `manifest_hash` (DEC-016). `PLAYLIST.is_default` bernilai true untuk playlist fallback saat tidak ada jadwal aktif (maksimal satu default). `PLAYLIST_ITEM.position` unik per playlist.
 
 | Kolom | Tipe | Constraint | Keterangan |
 |:---|:---|:---|:---|
-| id | uuid | PK | |
-| name | text | NOT NULL | |
-| version | int | NOT NULL, default 1 | |
-| updated_at | timestamptz | NOT NULL | |
+| id | uuid | PK | Identifier unik playlist |
+| name | text | NOT NULL | Nama playlist |
+| version | int | NOT NULL, default 1 | Versi konten playlist |
+| is_default | boolean | NOT NULL, default false | Penanda playlist default/fallback |
+| updated_at | timestamptz | NOT NULL | Waktu pembaruan terakhir |
 
-`PLAYLIST_ITEM`: `id` PK, `playlist_id` FK→PLAYLIST (onDelete Cascade), `media_id` FK→MEDIA (onDelete Restrict), `position` int, `duration_sec` int. Unique: `(playlist_id, position)`.
+`PLAYLIST_ITEM`: `id` PK, `playlist_id` FK->PLAYLIST (onDelete Cascade), `media_id` FK->MEDIA (onDelete Restrict), `position` int, `duration_sec` int. Unique: `(playlist_id, position)`.
 
 ### 2.3 SCHEDULE
-Penjadwalan tayang (DEC-003). `end_at` nullable = tayang sampai dihentikan. Prioritas lebih tinggi menang saat tumpang tindih (aturan resolusi: lihat FEATURES.md F2).
+Penjadwalan tayang (DEC-003, DEC-015). `end_at` nullable = tayang terus sampai dihentikan atau dinonaktifkan. Resolusi saat beberapa jadwal aktif overlap: `priority DESC`, lalu `start_at DESC`, lalu `created_at DESC`.
 
 | Kolom | Tipe | Constraint | Keterangan |
 |:---|:---|:---|:---|
-| id | uuid | PK | |
-| playlist_id | uuid | FK→PLAYLIST | |
-| start_at | timestamptz | NOT NULL | |
-| end_at | timestamptz | NULL | |
-| priority | int | NOT NULL, default 0 | |
-| is_active | boolean | NOT NULL, default true | |
+| id | uuid | PK | Identifier unik jadwal |
+| name | text | NOT NULL | Label nama jadwal |
+| playlist_id | uuid | FK->PLAYLIST | Playlist yang ditayangkan |
+| start_at | timestamptz | NOT NULL | Waktu mulai tayang (UTC) |
+| end_at | timestamptz | NULL | Waktu selesai tayang (UTC, opsional) |
+| priority | int | NOT NULL, default 0 | Bobot prioritas jadwal |
+| is_active | boolean | NOT NULL, default true | Status aktif/nonaktif |
+| created_by | text | NULL | Clerk User ID pembuat |
+| created_at | timestamptz | NOT NULL, default now | Waktu dibuat |
 
 Index: `idx_schedule_window (is_active, start_at, end_at)`.
 
 ### 2.4 CLIENT
-Pairing via kode 6 digit (DEC-004). `status`: `PENDING`→`PAIRED`→`REVOKED`. `token_hash` hanya terisi setelah approve; `pairing_expires_at` = TBD (lihat PRD §9).
+Pairing via kode 6 digit (DEC-004, DEC-009, DEC-011). `status`: `PENDING` -> `APPROVED` -> `REVOKED`. `token_hash` diisi saat disetujui; `pairing_expires_at` berlaku 10 menit. `last_seen_at` digunakan untuk menghitung ambang ONLINE/OFFLINE (180 detik, DEC-010).
 
 | Kolom | Tipe | Constraint | Keterangan |
 |:---|:---|:---|:---|
-| id | uuid | PK | |
-| device_name | text | NULL | diisi saat approve |
-| pairing_code | char(6) | UNIQUE, NOT NULL | ditampilkan TV |
-| status | enum ClientStatus | NOT NULL, default PENDING | |
-| token_hash | text | UNIQUE, NULL | token per-device |
-| pairing_expires_at | timestamptz | NULL | TBD |
-| last_sync_at | timestamptz | NULL | monitoring FR-04 |
-| last_manifest_hash | text | NULL | deteksi diff |
+| id | uuid | PK | Identifier unik client TV |
+| device_fingerprint | text | UNIQUE, NOT NULL | Fingerprint perangkat |
+| device_name | text | NULL | Nama/lokasi TV (diisi saat registrasi/approve) |
+| app_version | text | NULL | Versi aplikasi player |
+| pairing_code | char(6) | UNIQUE, NULL | Kode 6 digit (hanya saat PENDING) |
+| status | enum ClientStatus | NOT NULL, default PENDING | `PENDING`, `APPROVED`, `REVOKED` |
+| token_hash | text | UNIQUE, NULL | SHA-256 dari device token |
+| pairing_expires_at | timestamptz | NULL | Batas waktu berlaku kode pairing (10 menit) |
+| approved_at | timestamptz | NULL | Waktu admin menyetujui pairing |
+| approved_by | text | NULL | Clerk User ID admin yang menyetujui |
+| last_seen_at | timestamptz | NULL | Timestamp heartbeat/request terakhir |
+| last_sync_at | timestamptz | NULL | Waktu sukses sinkronisasi terakhir |
+| last_manifest_hash | text | NULL | Hash manifest yang saat ini diputar TV |
 
-Index: `idx_client_status (status)`.
+Index: `idx_client_status (status)`, `idx_client_last_seen (last_seen_at)`.
+
+### 2.5 AUDIT_LOG
+Mencatat aksi kritikal sistem, operasional admin/operator, dan kegagalan sync client (DEC-018, FR-10). Data disimpan selama 180 hari.
+
+| Kolom | Tipe | Constraint | Keterangan |
+|:---|:---|:---|:---|
+| id | uuid | PK | Identifier unik log |
+| actor_type | enum ActorType | NOT NULL | `USER`, `CLIENT`, `SYSTEM` |
+| actor_id | text | NULL | ID aktor (Clerk User ID / Client ID) |
+| action | text | NOT NULL | Nama aksi (mis. `MEDIA_UPLOAD`, `SYNC_FAILED`) |
+| target_type | text | NULL | Tipe entitas sasaran (`MEDIA`, `SCHEDULE`, dll) |
+| target_id | text | NULL | ID entitas sasaran |
+| detail | jsonb | NOT NULL, default '{}' | Informasi terstruktur tambahan |
+| created_at | timestamptz | NOT NULL, default now | Waktu kejadian |
+
+Index: `idx_audit_created (created_at desc)`, `idx_audit_action (action)`.
+
+---
 
 ## 3. Prisma Schema
 
 ```prisma
-enum MediaType { VIDEO IMAGE TEXT HTML }
-enum ClientStatus { PENDING PAIRED REVOKED }
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum MediaType {
+  VIDEO
+  IMAGE
+  TEXT
+  HTML
+}
+
+enum ClientStatus {
+  PENDING
+  APPROVED
+  REVOKED
+}
+
+enum ActorType {
+  USER
+  CLIENT
+  SYSTEM
+}
 
 model Media {
-  id          String    @id @default(uuid()) @db.Uuid
+  id          String         @id @default(uuid()) @db.Uuid
+  title       String
   type        MediaType
   filename    String
-  mimeType    String    @map("mime_type")
-  sizeBytes   Int       @map("size_bytes")
-  sha256      String    @unique
-  storagePath String    @map("storage_path")
-  textContent String?   @map("text_content")
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  mimeType    String         @map("mime_type")
+  sizeBytes   Int            @map("size_bytes")
+  sha256      String         @unique
+  storagePath String         @map("storage_path")
+  bundlePath  String?        @map("bundle_path")
+  textContent String?        @map("text_content")
+  createdBy   String         @map("created_by")
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz
   items       PlaylistItem[]
 
   @@index([type])
@@ -139,6 +219,7 @@ model Playlist {
   id        String         @id @default(uuid()) @db.Uuid
   name      String
   version   Int            @default(1)
+  isDefault Boolean        @default(false) @map("is_default")
   updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz
   items     PlaylistItem[]
   schedules Schedule[]
@@ -160,13 +241,16 @@ model PlaylistItem {
 }
 
 model Schedule {
-  id         String   @id @default(uuid()) @db.Uuid
+  id        String    @id @default(uuid()) @db.Uuid
+  name      String
   playlistId String   @map("playlist_id") @db.Uuid
-  startAt    DateTime @map("start_at") @db.Timestamptz
-  endAt      DateTime? @map("end_at") @db.Timestamptz
-  priority   Int      @default(0)
-  isActive   Boolean  @default(true) @map("is_active")
-  playlist   Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  startAt   DateTime  @map("start_at") @db.Timestamptz
+  endAt     DateTime? @map("end_at") @db.Timestamptz
+  priority  Int       @default(0)
+  isActive  Boolean   @default(true) @map("is_active")
+  createdBy String?   @map("created_by")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  playlist  Playlist  @relation(fields: [playlistId], references: [id], onDelete: Cascade)
 
   @@index([isActive, startAt, endAt])
   @@map("schedule")
@@ -174,17 +258,36 @@ model Schedule {
 
 model Client {
   id                String       @id @default(uuid()) @db.Uuid
+  deviceFingerprint String       @unique @map("device_fingerprint")
   deviceName        String?      @map("device_name")
-  pairingCode       String       @unique @map("pairing_code") @db.Char(6)
+  appVersion        String?      @map("app_version")
+  pairingCode       String?      @unique @map("pairing_code") @db.Char(6)
   status            ClientStatus @default(PENDING)
   tokenHash         String?      @unique @map("token_hash")
   pairingExpiresAt  DateTime?    @map("pairing_expires_at") @db.Timestamptz
+  approvedAt        DateTime?    @map("approved_at") @db.Timestamptz
+  approvedBy        String?      @map("approved_by")
+  lastSeenAt        DateTime?    @map("last_seen_at") @db.Timestamptz
   lastSyncAt        DateTime?    @map("last_sync_at") @db.Timestamptz
   lastManifestHash  String?      @map("last_manifest_hash")
 
   @@index([status])
+  @@index([lastSeenAt])
   @@map("client")
 }
-```
 
-> Catatan: tidak ada partial unique index pada skema ini, sehingga tidak diperlukan raw SQL migration tambahan. `pairing_code` unik global; kode kedaluwarsa (`pairing_expires_at`) ditangani di layer aplikasi dengan regenerasi kode, bukan constraint DB.
+model AuditLog {
+  id         String    @id @default(uuid()) @db.Uuid
+  actorType  ActorType @map("actor_type")
+  actorId    String?   @map("actor_id")
+  action     String
+  targetType String?   @map("target_type")
+  targetId   String?   @map("target_id")
+  detail     Json      @default("{}")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([createdAt(sort: Desc)])
+  @@index([action])
+  @@map("audit_log")
+}
+```

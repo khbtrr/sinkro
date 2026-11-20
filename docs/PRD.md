@@ -1,93 +1,96 @@
 # PRD: Sinkro
 
 ## 1. Executive Summary & Product Vision
-Sinkro adalah Digital Signage CMS internal berbasis on-premise untuk menggantikan alur manual distribusi konten via flashdisk pada TV meja piket. Konten disimpan terpusat di server; client (TV/player) melakukan **auto sync pull** berkala untuk mengunduh konten baru (DEC-001). Visi: operator dapat mengubah tayangan TV dari dashboard tanpa menyentuh perangkat fisik, dengan penjadwalan tayang otomatis (DEC-003).
+Sinkro adalah Digital Signage CMS internal berbasis on-premise untuk menggantikan alur manual distribusi konten via flashdisk pada TV meja piket. Konten disimpan terpusat di server; client (TV/player) melakukan auto sync pull berkala untuk mengunduh konten baru (DEC-001). Visi: operator dapat mengubah tayangan TV dari dashboard tanpa menyentuh perangkat fisik, dengan penjadwalan tayang otomatis (DEC-003).
 
 ## 2. Problem Statement & Target Users
-- **Masalah:** Update konten butuh cabut flashdisk → copy → putar ulang; rawan human error, tidak ada jadwal, tidak ada visibilitas status TV.
-- **Target Users:**
-  - **Operator Piket** — mengunggah & menjadwalkan konten.
-  - **Admin** — pairing client, kelola user, audit.
-  - **Client Device (TV)** — konsumen konten non-interaktif, auto-registrasi.
+- Masalah: Update konten butuh cabut flashdisk, salin berkas, putar ulang; rawan human error, tidak ada jadwal otomatis, tidak ada visibilitas status TV.
+- Target Users:
+  - Operator Piket: mengunggah dan menjadwalkan konten.
+  - Admin: pairing client, kelola perangkat, pemantauan audit.
+  - Client Device (TV): konsumen konten non-interaktif, auto-registrasi.
 
 ## 3. System Scope & User Roles
-In-scope: manajemen media (video/gambar/teks/HTML — DEC-002), playlist & penjadwalan, pairing client via kode unik (DEC-004), auto-sync pull, monitoring status client.
+In-scope: manajemen media (video/gambar/teks/HTML, DEC-002), playlist dan penjadwalan, pairing client via kode unik (DEC-004), auto-sync pull, monitoring status client.
 
 | Aksi | Admin | Operator | Client |
 |:---|:---|:---|:---|
-| Upload/hapus media | ✅ | ✅ | ❌ |
-| Buat jadwal tayang | ✅ | ✅ | ❌ |
-| Pairing/unpair client | ✅ | ❌ | ❌ |
-| Lihat status & log sync | ✅ | ✅ | ❌ |
-| Pull manifest & unduh konten | ❌ | ❌ | ✅ |
+| Upload/hapus media | Ya | Ya | Tidak |
+| Buat jadwal tayang | Ya | Ya | Tidak |
+| Pairing/unpair client | Ya | Tidak | Tidak |
+| Lihat status & log sync | Ya | Ya | Tidak |
+| Pull manifest & unduh konten | Tidak | Tidak | Ya |
 
 ## 4. Functional Requirements
 
-**User-Facing (Dashboard Admin — neo brutalism, UX-first, DEC-005)**
-- **FR-01** Operator mengunggah media (mp4, jpg/png, teks, HTML bundle); sistem menyimpan ke local filesystem + metadata.
-- **FR-02** Operator membuat **Playlist** berisi urutan media dengan durasi per item.
-- **FR-03** Operator membuat **Schedule**: playlist + `start_at` + `end_at` + prioritas; tayang otomatis tanpa intervensi (DEC-003).
-- **FR-04** Dashboard menampilkan status tiap client: `ONLINE/OFFLINE`, versi konten terakhir, waktu sync terakhir.
-- **FR-05** Admin melihat kode pairing 6 digit yang ditampilkan TV dan memasukkannya untuk approve (DEC-004).
+User-Facing (Dashboard Admin: neo brutalism, UX-first, DEC-005, DEC-020)
+- FR-01: Operator mengunggah media (mp4, jpg/png, teks, HTML bundle); sistem menyimpan ke local filesystem + metadata.
+- FR-02: Operator membuat Playlist berisi urutan media dengan durasi per item dan menandai playlist default (DEC-016).
+- FR-03: Operator membuat Schedule: playlist + start_at + end_at (opsional) + prioritas; tayang otomatis tanpa intervensi (DEC-003, DEC-015).
+- FR-04: Dashboard menampilkan status tiap client: ONLINE/OFFLINE, versi konten terakhir, waktu sync terakhir (DEC-010).
+- FR-05: Admin memasukkan kode pairing 6 digit yang ditampilkan TV untuk approve (DEC-004, DEC-011).
 
-**Client-Facing**
-- **FR-06** Client pertama kali boot menampilkan kode unik & melakukan registrasi ke server (status `PENDING`).
-- **FR-07** Setelah di-approve, client polling `GET /api/v1/client/manifest` tiap interval (default `TBD`, usul 60s) dan mengunduh konten yang hash-nya berbeda (DEC-001).
-- **FR-08** Client memutar playlist sesuai jadwal aktif; fallback ke konten default bila kosong.
+Client-Facing
+- FR-06: Client pertama kali boot menampilkan kode unik 6 digit (berlaku 10 menit) dan melakukan registrasi ke server dengan status PENDING (DEC-011).
+- FR-07: Setelah disetujui, client polling GET /api/v1/client/manifest tiap 60 detik (DEC-010) dan mengunduh konten yang hash-nya berbeda (DEC-001).
+- FR-08: Client memutar playlist sesuai jadwal aktif; fallback ke playlist default bila tidak ada jadwal aktif (DEC-016).
 
-**Admin-Facing**
-- **FR-09** Admin dapat unpair/revoke client; client kehilangan token & kembali ke `PENDING`.
-- **FR-10** Audit log mencatat upload, perubahan jadwal, pairing, dan sync gagal.
+Admin-Facing
+- FR-09: Admin dapat unpair/revoke client; client kehilangan token dan kembali ke PENDING (DEC-009).
+- FR-10: Audit log mencatat upload, perubahan jadwal, pairing, dan sync gagal selama 180 hari (DEC-018).
 
 ## 5. Non-Functional Requirements
 
 | Aspek | Target |
 |:---|:---|
-| Sync latency | Perubahan tayang efektif ≤ 2× interval polling |
-| Throughput unduh | ≥ 20 Mbps per client (LAN) |
+| Sync latency | Perubahan tayang efektif <= 2x interval polling (<= 120 detik) |
+| Throughput unduh | >= 20 Mbps per client (LAN) |
 | Availability | 99% jam operasional piket |
-| Keamanan | Token client per-device, HTTPS internal, validasi tipe file |
-| Skalabilitas | ≥ 20 client, ≥ 500 media |
-| UI | Neo brutalism, aksesibel, responsif |
+| Keamanan | Token client per-device (SHA-256 hash), HTTPS internal, validasi magic bytes berkas |
+| Skalabilitas | >= 20 client, >= 500 media |
+| UI | Neo brutalism utilitarian, WCAG AA, responsif |
 
 ## 6. Technology Stack & Rationale
 
-| Component | Technology | Why |
+| Komponen | Teknologi | Alasan |
 |:---|:---|:---|
-| Frontend | Next.js 15 + React 19 | SSR dashboard, App Router untuk rute admin/client |
-| Backend | Node.js 22 + Express 5 | Ringan, cocok polling & file streaming |
-| Database | PostgreSQL 16 + Prisma v6 | Relasi jadwal–playlist–media, migrasi aman |
-| Auth | Clerk v6 | Auth admin/operator cepat; token client terpisah |
-| Storage | Local filesystem | On-premise, tanpa biaya cloud (DEC-001) |
-| Deployment | Docker Compose | Satu host server piket |
-| Styling | Tailwind v4 + shadcn/ui | Neo brutalism cepat, komponen konsisten |
+| Frontend Dashboard | Next.js 15 + React 19 | SSR dashboard, App Router, integrasi Clerk (DEC-007) |
+| Backend API | Node.js 22 + Express 5 | Ringan, efisien untuk polling manifest dan streaming berkas |
+| Player TV | Vite SPA + TypeScript | Standalone kiosk web app, footprint kecil, Cache API & Service Worker (DEC-008) |
+| Database | PostgreSQL 16 + Prisma v6 | Relasi jadwal, playlist, media, client, migrasi terkelola |
+| Auth | Clerk v6 | Autentikasi admin/operator berbasis cloud; token client terpisah lokal (DEC-006) |
+| Storage | Local filesystem | On-premise, tanpa biaya cloud storage (DEC-001) |
+| Reverse Proxy | Caddy | Single-origin reverse proxy, auto TLS lokal, zero-CORS (DEC-006, DEC-007) |
+| Deployment | Docker Compose | Satu host server piket on-premise |
+| Styling | Tailwind v4 + shadcn/ui | Desain neo brutalism konsisten dan cepat (DEC-005, DEC-020) |
 
 ## 7. Success Metrics & KPIs
 
 | Metrik | Target |
 |:---|:---|
 | Waktu update konten | < 2 menit (vs manual) |
-| Sync sukses rate | ≥ 99% |
-| Client online | ≥ 95% waktu operasional |
+| Sync sukses rate | >= 99% |
+| Client online | >= 95% waktu operasional |
 | Error pairing | < 1% percobaan |
 
 ## 8. Risk Analysis & Mitigation
 
-| Risk | Impact | Mitigation |
+| Risiko | Dampak | Mitigasi |
 |:---|:---|:---|
-| Client offline saat jadwal ganti | Konten basi | Cache konten terakhir + retry backoff |
-| Storage penuh | Sync gagal | Kuota & alert disk usage |
-| HTML berbahaya | XSS di TV | Sanitasi + render di sandbox iframe |
-| Pairing code ditebak | Client palsu | Kode expire `TBD`, rate-limit |
+| Client offline saat jadwal ganti | Konten basi | Cache konten terakhir di Cache API + retry backoff |
+| Storage penuh | Sync gagal | Kuota disk, pemantauan kapasitas, dan alert < 10% di dashboard |
+| HTML berbahaya | XSS di TV | Ekstrak zip aman (anti zip-slip) + render di sandbox iframe |
+| Pairing code ditebak | Client palsu | Kode berlaku 10 menit, rate limit 5 req/menit, lockout 15 menit setelah 10 kali gagal |
 
 ## 9. Constraints & Assumptions
 - Single-tenant, jaringan LAN internal, server on-premise.
-- Interval polling & masa berlaku kode pairing: **TBD**.
-- Asumsi TV mendukung browser/kiosk modern.
+- Server memiliki akses internet keluar untuk keperluan autentikasi Clerk (DEC-006).
+- Interval polling 60 detik (dapat diubah via env), kode pairing berlaku 10 menit (DEC-010, DEC-011).
+- Perangkat TV menjalankan browser Chromium modern dalam mode kiosk (DEC-008).
 
-## 10. Out of Scope
+## 10. Out of Scope (MVP)
 - Multi-tenant / SaaS publik.
-- Push sync realtime (WebSocket) — memakai pull (DEC-001).
-- CDN / cloud storage.
-- Mobile app native.
-- Analytics penonton / eye-tracking.
+- Push sync realtime (WebSocket), menggunakan pull polling sesuai DEC-001.
+- Cloud object storage / CDN eksternal.
+- Mobile application native.
+- Analytics penonton atau eye-tracking kamera.
