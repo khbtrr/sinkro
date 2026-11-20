@@ -175,13 +175,13 @@ describe("TASK-04: Jadwal Tayang Otomatis (Evaluator & CRUD)", () => {
           playlist_id: testPlaylistId,
           start_at: new Date(Date.now() - 3600000).toISOString(), // 1 jam lalu
           end_at: new Date(Date.now() + 3600000).toISOString(),   // 1 jam ke depan
-          priority: 10,
+          priority: 99, // Prioritas tinggi agar tidak bentrok dengan jadwal test file lain
           is_active: true,
         });
 
       expect(res.status).toBe(201);
       expect(res.body.data.id).toBeDefined();
-      expect(res.body.data.priority).toBe(10);
+      expect(res.body.data.priority).toBe(99);
       testScheduleId = res.body.data.id;
     });
 

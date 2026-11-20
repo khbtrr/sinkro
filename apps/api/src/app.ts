@@ -6,6 +6,7 @@ import { clerkMiddleware } from "@clerk/express";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import { clientRegisterRouter } from "./routes/client/register.js";
 import { clientMediaRouter } from "./routes/client/media.js";
+import { clientManifestRouter } from "./routes/client/manifest.js";
 import { adminClientsRouter } from "./routes/admin/clients.js";
 import { adminMediaRouter } from "./routes/admin/media.js";
 import { adminPlaylistsRouter } from "./routes/admin/playlists.js";
@@ -42,6 +43,7 @@ app.get("/health", (_req, res) => {
 
 // Routes
 app.use("/api/v1/client", clientRegisterRouter);
+app.use("/api/v1/client", clientManifestRouter);
 app.use("/api/v1/client/media", clientMediaRouter);
 app.use("/api/v1/admin/clients", adminClientsRouter);
 app.use("/api/v1/admin/media", adminMediaRouter);
