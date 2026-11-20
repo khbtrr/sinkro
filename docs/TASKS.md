@@ -8,13 +8,13 @@ Setiap task adalah slice end-to-end yang terlihat pengguna (bukan layer teknis s
 
 | ID | Judul | FR | DEC | Blocked By | Status |
 |:---|:---|:---|:---|:---|:---|
-| TASK-01 | Fondasi proyek & auth Clerk | FR-04 | DEC-005, DEC-006, DEC-007, DEC-020 | - | READY |
-| TASK-02 | Unggah & kelola media | FR-01 | DEC-002, DEC-012, DEC-013, DEC-017, DEC-018 | TASK-01 | READY |
-| TASK-03 | Playlist berurutan | FR-02 | DEC-003, DEC-016 | TASK-02 | READY |
-| TASK-04 | Jadwal tayang otomatis | FR-03 | DEC-003, DEC-014, DEC-015 | TASK-03 | READY |
-| TASK-05 | Registrasi & pairing client | FR-05, FR-06 | DEC-004, DEC-008, DEC-009, DEC-011 | TASK-01 | READY |
-| TASK-06 | Manifest & auto sync pull | FR-07, FR-08 | DEC-001, DEC-008, DEC-010, DEC-016 | TASK-04, TASK-05 | READY |
-| TASK-07 | Revoke & monitoring status | FR-04, FR-09, FR-10 | DEC-001, DEC-004, DEC-009, DEC-010, DEC-018 | TASK-06 | READY |
+| TASK-01 | Fondasi proyek & auth Clerk | FR-04 | DEC-005, DEC-006, DEC-007, DEC-020 | - | COMPLETED |
+| TASK-02 | Unggah & kelola media | FR-01 | DEC-002, DEC-012, DEC-013, DEC-017, DEC-018 | TASK-01 | COMPLETED |
+| TASK-03 | Playlist berurutan | FR-02 | DEC-003, DEC-016 | TASK-02 | COMPLETED |
+| TASK-04 | Jadwal tayang otomatis | FR-03 | DEC-003, DEC-014, DEC-015 | TASK-03 | COMPLETED |
+| TASK-05 | Registrasi & pairing client | FR-05, FR-06 | DEC-004, DEC-008, DEC-009, DEC-011 | TASK-01 | COMPLETED |
+| TASK-06 | Manifest & auto sync pull | FR-07, FR-08 | DEC-001, DEC-008, DEC-010, DEC-016 | TASK-04, TASK-05 | COMPLETED |
+| TASK-07 | Revoke & monitoring status | FR-04, FR-09, FR-10 | DEC-001, DEC-004, DEC-009, DEC-010, DEC-018 | TASK-06 | COMPLETED |
 
 ## 3. Detail Task
 
