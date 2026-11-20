@@ -1,0 +1,18 @@
+{
+  admin off
+  auto_https off
+}
+
+:80 {
+  handle /api/* {
+    reverse_proxy api:4000
+  }
+
+  handle /player/* {
+    reverse_proxy player:5173
+  }
+
+  handle /* {
+    reverse_proxy web:3000
+  }
+}

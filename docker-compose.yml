@@ -1,0 +1,81 @@
+services:
+  postgres:
+    image: postgres:16
+    platform: linux/amd64
+    container_name: sinkro-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sinkro
+      POSTGRES_PASSWORD: sinkro_secret_password
+      POSTGRES_DB: sinkro_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: sinkro-api
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    environment:
+      PORT: 4000
+      DATABASE_URL: postgresql://sinkro:sinkro_secret_password@postgres:5432/sinkro_db?schema=public
+      MEDIA_STORAGE_PATH: /data/media
+      POLL_INTERVAL_SECONDS: 60
+      CLERK_PUBLISHABLE_KEY: ${CLERK_PUBLISHABLE_KEY:-}
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
+    ports:
+      - "4000:4000"
+    volumes:
+      - media_data:/data/media
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    container_name: sinkro-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      PORT: 3000
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
+      NEXT_PUBLIC_API_URL: /api/v1
+    ports:
+      - "3000:3000"
+
+  player:
+    build:
+      context: .
+      dockerfile: apps/player/Dockerfile
+    container_name: sinkro-player
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: sinkro-caddy
+    restart: unless-stopped
+    depends_on:
+      - api
+      - web
+      - player
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  media_data:
+  caddy_data:
+  caddy_config:

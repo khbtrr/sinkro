@@ -1,0 +1,123 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum MediaType {
+  VIDEO
+  IMAGE
+  TEXT
+  HTML
+}
+
+enum ClientStatus {
+  PENDING
+  APPROVED
+  REVOKED
+}
+
+enum ActorType {
+  USER
+  CLIENT
+  SYSTEM
+}
+
+model Media {
+  id          String         @id @default(uuid()) @db.Uuid
+  title       String
+  type        MediaType
+  filename    String
+  mimeType    String         @map("mime_type")
+  sizeBytes   Int            @map("size_bytes")
+  sha256      String         @unique
+  storagePath String         @map("storage_path")
+  bundlePath  String?        @map("bundle_path")
+  textContent String?        @map("text_content")
+  createdBy   String         @map("created_by")
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  items       PlaylistItem[]
+
+  @@index([type])
+  @@index([createdAt(sort: Desc)])
+  @@map("media")
+}
+
+model Playlist {
+  id        String         @id @default(uuid()) @db.Uuid
+  name      String
+  version   Int            @default(1)
+  isDefault Boolean        @default(false) @map("is_default")
+  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  items     PlaylistItem[]
+  schedules Schedule[]
+
+  @@map("playlist")
+}
+
+model PlaylistItem {
+  id          String   @id @default(uuid()) @db.Uuid
+  playlistId  String   @map("playlist_id") @db.Uuid
+  mediaId     String   @map("media_id") @db.Uuid
+  position    Int
+  durationSec Int      @map("duration_sec")
+  playlist    Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  media       Media    @relation(fields: [mediaId], references: [id], onDelete: Restrict)
+
+  @@unique([playlistId, position])
+  @@map("playlist_item")
+}
+
+model Schedule {
+  id         String    @id @default(uuid()) @db.Uuid
+  name       String
+  playlistId String    @map("playlist_id") @db.Uuid
+  startAt    DateTime  @map("start_at") @db.Timestamptz
+  endAt      DateTime? @map("end_at") @db.Timestamptz
+  priority   Int       @default(0)
+  isActive   Boolean   @default(true) @map("is_active")
+  createdBy  String?   @map("created_by")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  playlist   Playlist  @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+
+  @@index([isActive, startAt, endAt])
+  @@map("schedule")
+}
+
+model Client {
+  id                String       @id @default(uuid()) @db.Uuid
+  deviceFingerprint String       @unique @map("device_fingerprint")
+  deviceName        String?      @map("device_name")
+  appVersion        String?      @map("app_version")
+  pairingCode       String?      @unique @map("pairing_code") @db.Char(6)
+  status            ClientStatus @default(PENDING)
+  tokenHash         String?      @unique @map("token_hash")
+  pairingExpiresAt  DateTime?    @map("pairing_expires_at") @db.Timestamptz
+  approvedAt        DateTime?    @map("approved_at") @db.Timestamptz
+  approvedBy        String?      @map("approved_by")
+  lastSeenAt        DateTime?    @map("last_seen_at") @db.Timestamptz
+  lastSyncAt        DateTime?    @map("last_sync_at") @db.Timestamptz
+  lastManifestHash  String?      @map("last_manifest_hash")
+
+  @@index([status])
+  @@index([lastSeenAt])
+  @@map("client")
+}
+
+model AuditLog {
+  id         String    @id @default(uuid()) @db.Uuid
+  actorType  ActorType @map("actor_type")
+  actorId    String?   @map("actor_id")
+  action     String
+  targetType String?   @map("target_type")
+  targetId   String?   @map("target_id")
+  detail     Json      @default("{}")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([createdAt(sort: Desc)])
+  @@index([action])
+  @@map("audit_log")
+}

@@ -1,0 +1,19 @@
+node_modules/
+.next/
+dist/
+build/
+.cache/
+coverage/
+*.log
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Local storage volume
+data/
+media-storage/
+
+# OS files
+.DS_Store
+Thumbs.db

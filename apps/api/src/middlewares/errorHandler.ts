@@ -1,0 +1,61 @@
+import type { Request, Response, NextFunction } from "express";
+import { ZodError } from "zod";
+
+export class ApiError extends Error {
+  constructor(
+    public statusCode: number,
+    public code: string,
+    message: string,
+    public details?: unknown
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+export function errorHandler(
+  err: unknown,
+  _req: Request,
+  res: Response,
+  _next: NextFunction
+): void {
+  if (err instanceof ApiError) {
+    res.status(err.statusCode).json({
+      error: {
+        code: err.code,
+        message: err.message,
+        details: err.details,
+      },
+    });
+    return;
+  }
+
+  if (err instanceof ZodError) {
+    res.status(400).json({
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "Data yang dikirim tidak valid",
+        details: err.flatten().fieldErrors,
+      },
+    });
+    return;
+  }
+
+  if (err instanceof SyntaxError && "status" in err && err.status === 400) {
+    res.status(400).json({
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "Format JSON pada request body tidak valid",
+      },
+    });
+    return;
+  }
+
+  console.error("Unhandled Internal Server Error:", err);
+  res.status(500).json({
+    error: {
+      code: "INTERNAL",
+      message: "Terjadi kesalahan internal pada server",
+    },
+  });
+}
