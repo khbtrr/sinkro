@@ -12,6 +12,7 @@ import { adminMediaRouter } from "./routes/admin/media.js";
 import { adminPlaylistsRouter } from "./routes/admin/playlists.js";
 import { adminSchedulesRouter } from "./routes/admin/schedules.js";
 import { adminSystemRouter } from "./routes/admin/system.js";
+import { adminAuditRouter } from "./routes/admin/audit.js";
 
 export const app = express();
 
@@ -50,7 +51,7 @@ app.use("/api/v1/admin/media", adminMediaRouter);
 app.use("/api/v1/admin/playlists", adminPlaylistsRouter);
 app.use("/api/v1/admin/schedules", adminSchedulesRouter);
 app.use("/api/v1/admin/system", adminSystemRouter);
-app.use("/api/v1/admin", adminSystemRouter); // Untuk /api/v1/admin/audit
+app.use("/api/v1/admin/audit", adminAuditRouter);
 
 // Global Error Handler
 app.use(errorHandler);

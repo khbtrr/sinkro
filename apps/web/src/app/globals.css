@@ -38,61 +38,50 @@
   box-shadow: 4px 4px 0px var(--color-border);
 }
 
-.nb-button-primary {
-  background-color: var(--color-accent);
-  color: #111111;
-  border: 2px solid var(--color-border);
-  box-shadow: 4px 4px 0px var(--color-border);
-  font-weight: 700;
-  transition: transform 100ms ease, box-shadow 100ms ease;
-}
-
-.nb-button-primary:hover {
-  transform: translate(2px, 2px);
-  box-shadow: 2px 2px 0px var(--color-border);
-}
-
-.nb-button-primary:active {
-  transform: translate(4px, 4px);
-  box-shadow: 0px 0px 0px var(--color-border);
-}
-
-.nb-button-secondary {
+.nb-input {
   background-color: var(--color-surface);
-  color: #111111;
+  border: 2px solid var(--color-border);
+  box-shadow: 2px 2px 0px var(--color-border);
+  color: var(--color-fg);
+  outline: none;
+}
+.nb-input:focus {
+  border-color: var(--color-accent);
+  box-shadow: 4px 4px 0px var(--color-border);
+}
+
+.nb-btn, .nb-button-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
   border: 2px solid var(--color-border);
   box-shadow: 4px 4px 0px var(--color-border);
-  font-weight: 600;
+  background-color: var(--color-surface);
+  color: var(--color-fg);
+  padding: 8px 16px;
+  cursor: pointer;
   transition: transform 100ms ease, box-shadow 100ms ease;
 }
 
-.nb-button-secondary:hover {
+.nb-btn:hover, .nb-button-secondary:hover {
   transform: translate(2px, 2px);
   box-shadow: 2px 2px 0px var(--color-border);
 }
 
-.nb-button-secondary:active {
+.nb-btn:active, .nb-button-secondary:active {
   transform: translate(4px, 4px);
   box-shadow: 0px 0px 0px var(--color-border);
 }
 
-.nb-button-danger {
-  background-color: var(--color-danger);
-  color: #FFFFFF;
-  border: 2px solid var(--color-border);
-  box-shadow: 4px 4px 0px var(--color-border);
-  font-weight: 600;
-  transition: transform 100ms ease, box-shadow 100ms ease;
+.nb-btn-primary, .nb-button-primary {
+  background-color: var(--color-accent) !important;
+  color: #111111 !important;
 }
 
-.nb-button-danger:hover {
-  transform: translate(2px, 2px);
-  box-shadow: 2px 2px 0px var(--color-border);
-}
-
-.nb-button-danger:active {
-  transform: translate(4px, 4px);
-  box-shadow: 0px 0px 0px var(--color-border);
+.nb-btn-danger, .nb-button-danger {
+  background-color: var(--color-danger) !important;
+  color: #FFFFFF !important;
 }
 
 /* Accessibility Focus States */

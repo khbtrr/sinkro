@@ -90,3 +90,22 @@ export function getScheduleStatusLabel(
 
   return "Sedang Tayang";
 }
+
+/**
+ * Format timestamp ISO ke waktu WIB (Asia/Jakarta) yang rapi untuk antarmuka pengguna.
+ */
+export function formatWibTime(date: string | Date): string {
+  const d = typeof date === "string" ? new Date(date) : date;
+  if (isNaN(d.getTime())) return "-";
+  return (
+    d.toLocaleString("id-ID", {
+      timeZone: "Asia/Jakarta",
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }) + " WIB"
+  );
+}
