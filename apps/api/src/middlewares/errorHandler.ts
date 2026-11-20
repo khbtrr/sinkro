@@ -30,12 +30,13 @@ export function errorHandler(
     return;
   }
 
-  if (err instanceof ZodError) {
+  if (err instanceof ZodError || (err && typeof err === "object" && "name" in err && err.name === "ZodError")) {
+    const zodErr = err as ZodError;
     res.status(400).json({
       error: {
         code: "VALIDATION_ERROR",
         message: "Data yang dikirim tidak valid",
-        details: err.flatten().fieldErrors,
+        details: typeof zodErr.flatten === "function" ? zodErr.flatten().fieldErrors : zodErr.message,
       },
     });
     return;
