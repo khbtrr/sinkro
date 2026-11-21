@@ -7,6 +7,7 @@ import {
   SignedOut,
   UserButton,
 } from "@clerk/nextjs";
+import { Suspense } from "react";
 import Link from "next/link";
 
 export const metadata: Metadata = {
@@ -87,31 +88,33 @@ function ShellContent({ children }: { children: React.ReactNode }) {
 
             {/* Status Autentikasi */}
             <div className="flex items-center gap-3">
-              {isClerkConfigured ? (
-                <>
-                  <SignedOut>
-                    <SignInButton mode="modal">
-                      <button className="nb-button-primary px-4 py-1.5 text-sm">
-                        Masuk
-                      </button>
-                    </SignInButton>
-                  </SignedOut>
-                  <SignedIn>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-mono uppercase bg-[#F5F0E8] border border-[#111111] px-2 py-0.5">
-                        Piket Aktif
-                      </span>
-                      <UserButton afterSignOutUrl="/" />
-                    </div>
-                  </SignedIn>
-                </>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-mono font-bold uppercase bg-[#D1F2D9] text-[#196F3D] border border-[#111111] px-2.5 py-1">
-                    ● Mode Dev (Admin)
-                  </span>
-                </div>
-              )}
+              <Suspense fallback={<div className="h-8 w-20 bg-[#E0DCD3] animate-pulse" />}>
+                {isClerkConfigured ? (
+                  <>
+                    <SignedOut>
+                      <SignInButton mode="modal">
+                        <button className="nb-button-primary px-4 py-1.5 text-sm">
+                          Masuk
+                        </button>
+                      </SignInButton>
+                    </SignedOut>
+                    <SignedIn>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-mono uppercase bg-[#F5F0E8] border border-[#111111] px-2 py-0.5">
+                          Piket Aktif
+                        </span>
+                        <UserButton afterSignOutUrl="/" />
+                      </div>
+                    </SignedIn>
+                  </>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-mono font-bold uppercase bg-[#D1F2D9] text-[#196F3D] border border-[#111111] px-2.5 py-1">
+                      ● Mode Dev (Admin)
+                    </span>
+                  </div>
+                )}
+              </Suspense>
             </div>
           </div>
         </header>
