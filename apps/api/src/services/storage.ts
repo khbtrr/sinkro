@@ -24,25 +24,60 @@ export async function calculateFileSha256(filePath: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash("sha256");
     const stream = createReadStream(filePath);
+    let isSettled = false;
+
+    const finish = () => {
+      if (!isSettled) {
+        isSettled = true;
+        resolve(hash.digest("hex"));
+      }
+    };
+
     stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("error", (err) => reject(err));
-    stream.on("close", () => resolve(hash.digest("hex")));
+    stream.on("error", (err) => {
+      if (!isSettled) {
+        isSettled = true;
+        stream.destroy();
+        reject(err);
+      }
+    });
+    stream.on("close", finish);
+    stream.on("end", () => {
+      stream.destroy();
+      setTimeout(finish, 20);
+    });
   });
 }
 
 /**
  * Memindahkan berkas secara aman dengan proteksi lock file di Windows (EBUSY/EPERM/EXDEV)
  */
-export async function safeMoveFile(source: string, destination: string): Promise<void> {
-  try {
-    await fs.rename(source, destination);
-  } catch (err: any) {
-    if (err.code === "EXDEV" || err.code === "EBUSY" || err.code === "EPERM") {
-      await new Promise((r) => setTimeout(r, 100));
+export async function safeMoveFile(source: string, destination: string, maxRetries = 5): Promise<void> {
+  // Percobaan 1-5 dengan fs.rename (atomic, cepat)
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      await fs.rename(source, destination);
+      return;
+    } catch (err: any) {
+      if (err.code === "EXDEV" || err.code === "EBUSY" || err.code === "EPERM") {
+        await new Promise((r) => setTimeout(r, attempt * 100));
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  // Jika fs.rename gagal (misal lock Windows atau beda partisi drive), fallback ke copy + unlink dengan retry
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
       await fs.copyFile(source, destination);
       await fs.unlink(source).catch(() => {});
-    } else {
-      throw err;
+      return;
+    } catch (err: any) {
+      if (attempt === maxRetries) {
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, attempt * 150));
     }
   }
 }

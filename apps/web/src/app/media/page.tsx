@@ -98,9 +98,18 @@ export default function MediaPage() {
         });
 
         const contentType = res.headers.get("content-type") || "";
-        const json = contentType.includes("application/json") ? await res.json() : {};
+        let errorDetail = "";
+        if (contentType.includes("application/json")) {
+          const json = await res.json().catch(() => ({}));
+          errorDetail = json.error?.message || json.message || "";
+        } else {
+          const text = await res.text().catch(() => "");
+          if (text) {
+            errorDetail = text.length > 200 ? text.slice(0, 200) + "..." : text;
+          }
+        }
         if (!res.ok) {
-          throw new Error(json.error?.message || `Gagal membuat media teks (HTTP ${res.status}).`);
+          throw new Error(errorDetail || `Gagal membuat media teks (HTTP ${res.status}).`);
         }
       } else {
         if (!title.trim() || !file) {
@@ -118,9 +127,18 @@ export default function MediaPage() {
         });
 
         const contentType = res.headers.get("content-type") || "";
-        const json = contentType.includes("application/json") ? await res.json() : {};
+        let errorDetail = "";
+        if (contentType.includes("application/json")) {
+          const json = await res.json().catch(() => ({}));
+          errorDetail = json.error?.message || json.message || "";
+        } else {
+          const text = await res.text().catch(() => "");
+          if (text) {
+            errorDetail = text.length > 200 ? text.slice(0, 200) + "..." : text;
+          }
+        }
         if (!res.ok) {
-          throw new Error(json.error?.message || `Gagal mengunggah berkas media (HTTP ${res.status}).`);
+          throw new Error(errorDetail || `Gagal mengunggah berkas media (HTTP ${res.status}).`);
         }
       }
 
