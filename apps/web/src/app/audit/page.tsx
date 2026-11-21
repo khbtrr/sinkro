@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { formatWibTime } from "@sinkro/shared";
+import { ConfirmModal } from "../../components/ConfirmModal";
 
 interface AuditLogItem {
   id: string;
@@ -28,6 +29,21 @@ export default function AuditPage() {
   // State cleanup
   const [isCleaning, setIsCleaning] = useState(false);
   const [cleanupMessage, setCleanupMessage] = useState<string | null>(null);
+
+  const [confirmModal, setConfirmModal] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    isDestructive?: boolean;
+    alertOnly?: boolean;
+    onConfirm: () => void;
+  }>({
+    isOpen: false,
+    title: "",
+    message: "",
+    onConfirm: () => {},
+  });
 
   const fetchLogs = useCallback(async () => {
     try {
@@ -57,11 +73,22 @@ export default function AuditPage() {
     fetchLogs();
   }, [fetchLogs]);
 
-  const handleCleanup = async () => {
-    if (!window.confirm("Jalankan pembersihan log audit yang lebih lama dari 180 hari?")) {
-      return;
-    }
+  const handleCleanup = () => {
+    setConfirmModal({
+      isOpen: true,
+      title: "Pembersihan Retensi Audit Log",
+      message: "Jalankan pembersihan rekaman log audit yang berusia lebih dari 180 hari sesuai kebijakan sistem? Data log lama yang terhapus tidak dapat dipulihkan.",
+      confirmText: "Jalankan Pembersihan",
+      isDestructive: true,
+      alertOnly: false,
+      onConfirm: async () => {
+        setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+        await executeCleanup();
+      },
+    });
+  };
 
+  const executeCleanup = async () => {
     try {
       setIsCleaning(true);
       const res = await fetch("/api/v1/admin/audit/cleanup", {
@@ -74,11 +101,27 @@ export default function AuditPage() {
         await fetchLogs();
         setTimeout(() => setCleanupMessage(null), 5000);
       } else {
-        alert("Gagal menjalankan pembersihan log.");
+        setConfirmModal({
+          isOpen: true,
+          title: "Pembersihan Gagal",
+          message: "Gagal menjalankan pembersihan log audit dari server.",
+          confirmText: "Tutup",
+          alertOnly: true,
+          isDestructive: true,
+          onConfirm: () => setConfirmModal((prev) => ({ ...prev, isOpen: false })),
+        });
       }
     } catch (err) {
       console.error(err);
-      alert("Terjadi kesalahan jaringan.");
+      setConfirmModal({
+        isOpen: true,
+        title: "Kesalahan Jaringan",
+        message: "Terjadi kesalahan jaringan saat menghubungi server.",
+        confirmText: "Tutup",
+        alertOnly: true,
+        isDestructive: true,
+        onConfirm: () => setConfirmModal((prev) => ({ ...prev, isOpen: false })),
+      });
     } finally {
       setIsCleaning(false);
     }
@@ -309,6 +352,12 @@ export default function AuditPage() {
           </div>
         </div>
       )}
+
+      {/* Modal Dialog Konfirmasi Neo-Brutalist */}
+      <ConfirmModal
+        {...confirmModal}
+        onCancel={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
+      />
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
+import { ConfirmModal } from "../components/ConfirmModal";
 
 interface ClientDevice {
   id: string;
@@ -19,6 +20,20 @@ export default function ClientsPage() {
   const [clients, setClients] = useState<ClientDevice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [confirmModal, setConfirmModal] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    isDestructive?: boolean;
+    alertOnly?: boolean;
+    onConfirm: () => void;
+  }>({
+    isOpen: false,
+    title: "",
+    message: "",
+    onConfirm: () => {},
+  });
 
   const fetchClients = useCallback(async () => {
     try {
@@ -48,11 +63,22 @@ export default function ClientsPage() {
     return () => clearInterval(timer);
   }, [fetchClients]);
 
-  const handleRevoke = async (id: string, name: string | null) => {
-    if (!confirm(`Cabut izin perangkat "${name || id}"? Layar TV akan otomatis reset ke mode pairing.`)) {
-      return;
-    }
+  const handleRevoke = (id: string, name: string | null) => {
+    setConfirmModal({
+      isOpen: true,
+      title: "Cabut Izin Perangkat TV",
+      message: `Apakah Anda yakin ingin mencabut izin perangkat "${name || id}"? Layar TV akan otomatis reset ke mode pairing dan berhenti menayangkan konten.`,
+      confirmText: "Cabut Izin",
+      isDestructive: true,
+      alertOnly: false,
+      onConfirm: async () => {
+        setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+        await executeRevoke(id);
+      },
+    });
+  };
 
+  const executeRevoke = async (id: string) => {
     try {
       const res = await fetch(`/api/v1/admin/clients/${id}/revoke`, {
         method: "POST",
@@ -62,7 +88,15 @@ export default function ClientsPage() {
       }
       fetchClients();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Terjadi kesalahan saat revoke");
+      setConfirmModal({
+        isOpen: true,
+        title: "Gagal Mencabut Izin",
+        message: err instanceof Error ? err.message : "Terjadi kesalahan saat mencabut izin perangkat",
+        confirmText: "Tutup",
+        alertOnly: true,
+        isDestructive: true,
+        onConfirm: () => setConfirmModal((prev) => ({ ...prev, isOpen: false })),
+      });
     }
   };
 
@@ -212,6 +246,12 @@ export default function ClientsPage() {
           </div>
         </div>
       )}
+
+      {/* Modal Dialog Konfirmasi Neo-Brutalist */}
+      <ConfirmModal
+        {...confirmModal}
+        onCancel={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
+      />
     </div>
   );
 }

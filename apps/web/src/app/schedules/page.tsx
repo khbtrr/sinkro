@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { ConfirmModal } from "../../components/ConfirmModal";
 
 interface ScheduleItem {
   id: string;
@@ -51,6 +52,20 @@ export default function SchedulesPage() {
   const [priority, setPriority] = useState(10);
   const [isActive, setIsActive] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmModal, setConfirmModal] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    isDestructive?: boolean;
+    alertOnly?: boolean;
+    onConfirm: () => void;
+  }>({
+    isOpen: false,
+    title: "",
+    message: "",
+    onConfirm: () => {},
+  });
   const [formError, setFormError] = useState<string | null>(null);
 
   const fetchSchedules = useCallback(async () => {
@@ -170,9 +185,22 @@ export default function SchedulesPage() {
     }
   };
 
-  const handleDelete = async (id: string, scheduleName: string) => {
-    if (!confirm(`Hapus jadwal tayang "${scheduleName}"?`)) return;
+  const handleDelete = (id: string, scheduleName: string) => {
+    setConfirmModal({
+      isOpen: true,
+      title: "Hapus Jadwal Tayang",
+      message: `Apakah Anda yakin ingin menghapus jadwal "${scheduleName}"? Penayangan otomatis berdasarkan jadwal ini akan dihentikan.`,
+      confirmText: "Hapus Jadwal",
+      isDestructive: true,
+      alertOnly: false,
+      onConfirm: async () => {
+        setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+        await executeDelete(id);
+      },
+    });
+  };
 
+  const executeDelete = async (id: string) => {
     try {
       const res = await fetch(`/api/v1/admin/schedules/${id}`, {
         method: "DELETE",
@@ -183,7 +211,15 @@ export default function SchedulesPage() {
       await fetchSchedules();
       await fetchActiveBroadcast();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Terjadi kesalahan");
+      setConfirmModal({
+        isOpen: true,
+        title: "Gagal Menghapus Jadwal",
+        message: err instanceof Error ? err.message : "Terjadi kesalahan saat menghapus jadwal",
+        confirmText: "Tutup",
+        alertOnly: true,
+        isDestructive: true,
+        onConfirm: () => setConfirmModal((prev) => ({ ...prev, isOpen: false })),
+      });
     }
   };
 
@@ -502,6 +538,12 @@ export default function SchedulesPage() {
           </div>
         </div>
       )}
+
+      {/* Modal Dialog Konfirmasi Neo-Brutalist */}
+      <ConfirmModal
+        {...confirmModal}
+        onCancel={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
+      />
     </div>
   );
 }

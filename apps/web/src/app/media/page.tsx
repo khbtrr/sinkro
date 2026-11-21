@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useAuth } from "@clerk/nextjs";
+import { ConfirmModal } from "../../components/ConfirmModal";
 
 interface MediaItem {
   id: string;
@@ -46,6 +47,23 @@ export default function MediaPage() {
   const [textContent, setTextContent] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // Dialog Konfirmasi & Peringatan Bergaya Neo-Brutalist
+  const [confirmModal, setConfirmModal] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    cancelText?: string;
+    isDestructive?: boolean;
+    alertOnly?: boolean;
+    onConfirm: () => void;
+  }>({
+    isOpen: false,
+    title: "",
+    message: "",
+    onConfirm: () => {},
+  });
 
   const fetchMedia = useCallback(async () => {
     try {
@@ -175,11 +193,23 @@ export default function MediaPage() {
     }
   };
 
-  const handleDelete = async (id: string, mediaTitle: string) => {
-    if (!confirm(`Hapus media "${mediaTitle}" dari server?`)) {
-      return;
-    }
+  const handleDelete = (id: string, mediaTitle: string) => {
+    setConfirmModal({
+      isOpen: true,
+      title: "Hapus Media",
+      message: `Apakah Anda yakin ingin menghapus media "${mediaTitle}" dari server? Berkas fisik dan rekaman media akan dihapus secara permanen.`,
+      confirmText: "Hapus Media",
+      cancelText: "Batal",
+      isDestructive: true,
+      alertOnly: false,
+      onConfirm: async () => {
+        setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+        await executeDelete(id);
+      },
+    });
+  };
 
+  const executeDelete = async (id: string) => {
     try {
       const token = await getToken();
       const headers: Record<string, string> = {};
@@ -195,7 +225,15 @@ export default function MediaPage() {
       if (!res.ok) {
         if (res.status === 409 && json.error?.details?.playlists) {
           const list = json.error.details.playlists.join(", ");
-          alert(`Gagal: Media masih digunakan dalam playlist: ${list}. Hapus dari playlist terlebih dahulu.`);
+          setConfirmModal({
+            isOpen: true,
+            title: "Media Sedang Digunakan",
+            message: `Media tidak dapat dihapus karena masih digunakan dalam playlist: ${list}. Hapus media ini dari susunan playlist terlebih dahulu sebelum menghapus berkas fisiknya.`,
+            confirmText: "Mengerti",
+            alertOnly: true,
+            isDestructive: false,
+            onConfirm: () => setConfirmModal((prev) => ({ ...prev, isOpen: false })),
+          });
           return;
         }
         throw new Error(json.error?.message || `Gagal menghapus media (HTTP ${res.status}).`);
@@ -207,7 +245,15 @@ export default function MediaPage() {
       await fetchMedia();
       await fetchDisk();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Terjadi kesalahan saat menghapus media");
+      setConfirmModal({
+        isOpen: true,
+        title: "Gagal Menghapus Media",
+        message: err instanceof Error ? err.message : "Terjadi kesalahan saat menghapus media",
+        confirmText: "Tutup",
+        alertOnly: true,
+        isDestructive: true,
+        onConfirm: () => setConfirmModal((prev) => ({ ...prev, isOpen: false })),
+      });
     }
   };
 
@@ -580,6 +626,12 @@ export default function MediaPage() {
           </div>
         </div>
       )}
+
+      {/* Modal Dialog Konfirmasi Aksi */}
+      <ConfirmModal
+        {...confirmModal}
+        onCancel={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
+      />
     </div>
   );
 }
