@@ -80,8 +80,12 @@ export default function PlaylistsPage() {
       const res = await fetch(`/api/v1/admin/playlists/${playlistId}`);
       if (res.ok) {
         const json = await res.json();
+        const loadedItems = (json.data.items || []).map((it: any) => ({
+          ...it,
+          media_id: it.media_id || it.media?.id,
+        }));
         setSelectedPlaylist(json.data);
-        setCurrentItems(json.data.items || []);
+        setCurrentItems(loadedItems);
       }
     } catch (err) {
       console.error("Gagal memuat detail playlist:", err);
@@ -198,7 +202,7 @@ export default function PlaylistsPage() {
     try {
       const payload = {
         items: currentItems.map((item) => ({
-          media_id: item.media_id,
+          media_id: item.media_id || item.media?.id,
           position: item.position,
           duration_sec: item.duration_sec,
         })),
@@ -212,7 +216,14 @@ export default function PlaylistsPage() {
 
       const json = await res.json();
       if (!res.ok) {
-        throw new Error(json.error?.message || "Gagal menyimpan urutan playlist");
+        const errorDetail = json.error?.details
+          ? typeof json.error.details === "object"
+            ? Object.entries(json.error.details)
+                .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`)
+                .join("; ")
+            : String(json.error.details)
+          : "";
+        throw new Error(errorDetail ? `${json.error?.message} (${errorDetail})` : (json.error?.message || "Gagal menyimpan urutan playlist"));
       }
 
       await fetchPlaylists();

@@ -131,6 +131,7 @@ adminPlaylistsRouter.get("/:id", requireRole(["ADMIN", "OPERATOR"]), async (req,
         updated_at: playlist.updatedAt.toISOString(),
         items: playlist.items.map((item) => ({
           id: item.id,
+          media_id: item.mediaId,
           position: item.position,
           duration_sec: item.durationSec,
           media: {
