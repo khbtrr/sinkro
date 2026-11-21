@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useAuth } from "@clerk/nextjs";
 
 interface MediaItem {
   id: string;
@@ -25,6 +26,11 @@ interface DiskInfo {
 }
 
 export default function MediaPage() {
+  const { getToken } = useAuth();
+  const apiBase = process.env.NEXT_PUBLIC_API_URL?.startsWith("http")
+    ? process.env.NEXT_PUBLIC_API_URL
+    : "http://localhost:4000";
+
   const [mediaList, setMediaList] = useState<MediaItem[]>([]);
   const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
   const [diskInfo, setDiskInfo] = useState<DiskInfo | null>(null);
@@ -43,8 +49,12 @@ export default function MediaPage() {
 
   const fetchMedia = useCallback(async () => {
     try {
-      const url = filterType === "ALL" ? "/api/v1/admin/media" : `/api/v1/admin/media?type=${filterType}`;
-      const res = await fetch(url);
+      const token = await getToken();
+      const headers: Record<string, string> = {};
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
+      const path = filterType === "ALL" ? "/api/v1/admin/media" : `/api/v1/admin/media?type=${filterType}`;
+      const res = await fetch(`${apiBase}${path}`, { headers });
       if (res.ok) {
         const json = await res.json();
         const items = json.data || [];
@@ -58,11 +68,15 @@ export default function MediaPage() {
     } finally {
       setLoading(false);
     }
-  }, [filterType, selectedMedia]);
+  }, [filterType, selectedMedia, getToken, apiBase]);
 
   const fetchDisk = useCallback(async () => {
     try {
-      const res = await fetch("/api/v1/admin/system/disk");
+      const token = await getToken();
+      const headers: Record<string, string> = {};
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
+      const res = await fetch(`${apiBase}/api/v1/admin/system/disk`, { headers });
       if (res.ok) {
         const json = await res.json();
         setDiskInfo(json.data);
@@ -70,7 +84,7 @@ export default function MediaPage() {
     } catch (err) {
       console.error("Gagal memuat status disk:", err);
     }
-  }, []);
+  }, [getToken, apiBase]);
 
   useEffect(() => {
     fetchMedia();
@@ -83,14 +97,18 @@ export default function MediaPage() {
     setSubmitting(true);
 
     try {
+      const token = await getToken();
+      const authHeaders: Record<string, string> = {};
+      if (token) authHeaders["Authorization"] = `Bearer ${token}`;
+
       if (uploadMode === "TEXT") {
         if (!title.trim() || !textContent.trim()) {
           throw new Error("Judul dan isi teks wajib diisi.");
         }
 
-        const res = await fetch("/api/v1/admin/media/text", {
+        const res = await fetch(`${apiBase}/api/v1/admin/media/text`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { ...authHeaders, "Content-Type": "application/json" },
           body: JSON.stringify({
             title: title.trim(),
             content: textContent,
@@ -121,8 +139,9 @@ export default function MediaPage() {
         formData.append("type", type);
         formData.append("file", file);
 
-        const res = await fetch("/api/v1/admin/media", {
+        const res = await fetch(`${apiBase}/api/v1/admin/media`, {
           method: "POST",
+          headers: authHeaders,
           body: formData,
         });
 
@@ -162,8 +181,13 @@ export default function MediaPage() {
     }
 
     try {
-      const res = await fetch(`/api/v1/admin/media/${id}`, {
+      const token = await getToken();
+      const headers: Record<string, string> = {};
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
+      const res = await fetch(`${apiBase}/api/v1/admin/media/${id}`, {
         method: "DELETE",
+        headers,
       });
 
       const contentType = res.headers.get("content-type") || "";
