@@ -18,6 +18,7 @@ import {
   validateMediaFileType,
   validateAndExtractHtmlZip,
   safeMoveFile,
+  getMp4Duration,
 } from "../../services/storage.js";
 
 export const adminMediaRouter = Router();
@@ -143,6 +144,16 @@ adminMediaRouter.post(
 
       tempFilePath = null; // Sudah berhasil dipindahkan
 
+      let durationSec: number | null = null;
+      if (mediaType === "VIDEO") {
+        const clientSec = Number(req.body.duration_sec);
+        if (clientSec && clientSec > 0) {
+          durationSec = Math.round(clientSec);
+        } else {
+          durationSec = await getMp4Duration(finalStoragePath);
+        }
+      }
+
       const created = await prisma.media.create({
         data: {
           id: mediaId,
@@ -151,6 +162,7 @@ adminMediaRouter.post(
           filename: file.originalname,
           mimeType,
           sizeBytes: file.size,
+          durationSec,
           sha256,
           storagePath: finalStoragePath,
           bundlePath,
@@ -183,6 +195,7 @@ adminMediaRouter.post(
           filename: created.filename,
           mime_type: created.mimeType,
           size_bytes: created.sizeBytes,
+          duration_sec: (created as any).durationSec || durationSec || null,
           sha256: created.sha256,
           storage_path: created.storagePath,
           created_at: created.createdAt.toISOString(),
@@ -320,6 +333,7 @@ adminMediaRouter.get("/", requireRole(["ADMIN", "OPERATOR"]), async (req, res, n
         filename: m.filename,
         mime_type: m.mimeType,
         size_bytes: m.sizeBytes,
+        duration_sec: (m as any).durationSec || (m as any).duration_sec || null,
         sha256: m.sha256,
         text_content: m.textContent,
         download_url: `/api/v1/client/media/${m.id}/content`,

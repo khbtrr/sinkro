@@ -8,6 +8,7 @@ interface MediaItem {
   type: string;
   filename: string;
   size_bytes: number;
+  duration_sec?: number | null;
 }
 
 interface PlaylistItemDetail {
@@ -19,6 +20,7 @@ interface PlaylistItemDetail {
     id: string;
     title: string;
     type: string;
+    duration_sec?: number | null;
   };
 }
 
@@ -83,6 +85,10 @@ export default function PlaylistsPage() {
         const loadedItems = (json.data.items || []).map((it: any) => ({
           ...it,
           media_id: it.media_id || it.media?.id,
+          media: {
+            ...it.media,
+            duration_sec: it.media?.duration_sec,
+          },
         }));
         setSelectedPlaylist(json.data);
         setCurrentItems(loadedItems);
@@ -149,14 +155,20 @@ export default function PlaylistsPage() {
 
   const handleAddItem = (media: MediaItem) => {
     const nextPos = currentItems.length + 1;
+    // Otomatis gunakan durasi asli berkas video jika tersedia, atau default 30 detik
+    const defaultDuration = media.type === "VIDEO"
+      ? (media.duration_sec || 30)
+      : 15;
+
     const newItem: PlaylistItemDetail = {
       media_id: media.id,
       position: nextPos,
-      duration_sec: media.type === "VIDEO" ? 30 : 15,
+      duration_sec: defaultDuration,
       media: {
         id: media.id,
         title: media.title,
         type: media.type,
+        duration_sec: media.duration_sec,
       },
     };
     setCurrentItems([...currentItems, newItem]);
@@ -414,7 +426,7 @@ export default function PlaylistsPage() {
                             </span>
                           </div>
                           {/* Pengaturan Durasi */}
-                          <div className="flex items-center gap-2 mt-1 text-xs">
+                          <div className="flex flex-wrap items-center gap-2 mt-1 text-xs">
                             <span className="text-[#5C5C5C] font-mono">Durasi:</span>
                             <input
                               type="number"
@@ -425,6 +437,20 @@ export default function PlaylistsPage() {
                               className="w-16 px-1.5 py-0.5 border border-[#111111] font-mono text-center text-xs"
                             />
                             <span className="text-[#5C5C5C] font-mono">detik</span>
+                            {item.media?.type === "VIDEO" && item.media?.duration_sec && (
+                              <span className="text-[#5C5C5C] font-mono text-[11px] ml-1">
+                                (Durasi asli: {item.media.duration_sec}s)
+                                {item.duration_sec !== item.media.duration_sec && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDurationChange(index, item.media!.duration_sec!)}
+                                    className="ml-1.5 underline font-bold text-[#FF5C00] hover:text-[#111111]"
+                                  >
+                                    Gunakan durasi asli
+                                  </button>
+                                )}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -486,11 +512,16 @@ export default function PlaylistsPage() {
                       className="p-2.5 border border-[#111111] hover:bg-[#F5F0E8] flex items-center justify-between gap-2"
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-mono text-[10px] uppercase px-1 border border-[#111111] bg-[#FFFFFF]">
                             {m.type}
                           </span>
                           <span className="text-xs font-bold truncate">{m.title}</span>
+                          {m.type === "VIDEO" && m.duration_sec && (
+                            <span className="font-mono text-[11px] text-[#FF5C00] font-bold shrink-0">
+                              ({m.duration_sec}s)
+                            </span>
+                          )}
                         </div>
                       </div>
 

@@ -83,6 +83,54 @@ export async function safeMoveFile(source: string, destination: string, maxRetri
 }
 
 /**
+ * Membaca durasi video MP4 (dalam detik) dari atom mvhd container ISO-BMFF
+ */
+export async function getMp4Duration(filePath: string): Promise<number | null> {
+  return new Promise((resolve) => {
+    // Baca hingga 2MB (moov atom biasanya terletak di awal atau sebelum mdat)
+    const stream = createReadStream(filePath, { start: 0, end: 2097152 });
+    const chunks: Buffer[] = [];
+    stream.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+    stream.on("error", () => {
+      stream.destroy();
+      resolve(null);
+    });
+    stream.on("close", () => {
+      const buffer = Buffer.concat(chunks);
+      const mvhdIndex = buffer.indexOf("mvhd");
+      if (mvhdIndex === -1) {
+        return resolve(null);
+      }
+
+      try {
+        const version = buffer.readUInt8(mvhdIndex + 4);
+        let timeScale: number;
+        let duration: number;
+
+        if (version === 0) {
+          timeScale = buffer.readUInt32BE(mvhdIndex + 4 + 4 + 4 + 4);
+          duration = buffer.readUInt32BE(mvhdIndex + 4 + 4 + 4 + 4 + 4);
+        } else if (version === 1) {
+          timeScale = buffer.readUInt32BE(mvhdIndex + 4 + 4 + 8 + 8);
+          const durationBig = buffer.readBigUInt64BE(mvhdIndex + 4 + 4 + 8 + 8 + 4);
+          duration = Number(durationBig);
+        } else {
+          return resolve(null);
+        }
+
+        if (timeScale > 0 && duration > 0) {
+          const durationSec = Math.round(duration / timeScale);
+          return resolve(durationSec);
+        }
+      } catch {
+        // Abaikan galat parsing
+      }
+      resolve(null);
+    });
+  });
+}
+
+/**
  * Validasi magic bytes berkas menggunakan file-type
  */
 export async function validateMediaFileType(

@@ -11,6 +11,7 @@ interface MediaItem {
   filename: string;
   mime_type: string;
   size_bytes: number;
+  duration_sec?: number | null;
   sha256: string;
   text_content?: string | null;
   download_url: string;
@@ -156,6 +157,25 @@ export default function MediaPage() {
         formData.append("title", title.trim());
         formData.append("type", type);
         formData.append("file", file);
+
+        if (type === "VIDEO") {
+          try {
+            const detectedDuration = await new Promise<number>((resolve) => {
+              const video = document.createElement("video");
+              video.preload = "metadata";
+              video.onloadedmetadata = () => {
+                window.URL.revokeObjectURL(video.src);
+                const s = Math.round(video.duration);
+                resolve(isNaN(s) || s <= 0 ? 30 : s);
+              };
+              video.onerror = () => resolve(30);
+              video.src = URL.createObjectURL(file);
+            });
+            formData.append("duration_sec", String(detectedDuration));
+          } catch {
+            // Lanjut jika ekstraksi durasi di browser gagal
+          }
+        }
 
         const res = await fetch(`${apiBase}/api/v1/admin/media`, {
           method: "POST",
@@ -384,6 +404,9 @@ export default function MediaPage() {
                       </div>
                       <div className="font-mono text-xs text-[#5C5C5C] mt-1 flex items-center gap-3">
                         <span>{formatBytes(item.size_bytes)}</span>
+                        {item.type === "VIDEO" && item.duration_sec && (
+                          <span className="text-[#FF5C00] font-bold">Durasi: {item.duration_sec}s</span>
+                        )}
                         <span>SHA: {item.sha256.substring(0, 10)}...</span>
                       </div>
                     </div>
@@ -463,6 +486,12 @@ export default function MediaPage() {
                   <div>
                     <span className="text-[#5C5C5C]">Ukuran:</span> {formatBytes(selectedMedia.size_bytes)}
                   </div>
+                  {selectedMedia.type === "VIDEO" && selectedMedia.duration_sec && (
+                    <div>
+                      <span className="text-[#5C5C5C]">Durasi Asli:</span>{" "}
+                      <strong className="text-[#FF5C00]">{selectedMedia.duration_sec} detik</strong>
+                    </div>
+                  )}
                   <div className="break-all">
                     <span className="text-[#5C5C5C]">SHA-256:</span> {selectedMedia.sha256}
                   </div>

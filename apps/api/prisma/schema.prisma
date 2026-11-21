@@ -33,6 +33,7 @@ model Media {
   filename    String
   mimeType    String         @map("mime_type")
   sizeBytes   Int            @map("size_bytes")
+  durationSec Int?           @map("duration_sec")
   sha256      String         @unique
   storagePath String         @map("storage_path")
   bundlePath  String?        @map("bundle_path")

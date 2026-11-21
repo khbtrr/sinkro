@@ -517,6 +517,13 @@ class SinkroPlayer {
 
       // Bersihkan media di layer lama setelah transisi selesai
       setTimeout(() => {
+        const oldVideos = outgoingLayer.querySelectorAll("video");
+        oldVideos.forEach((v) => {
+          v.onended = null;
+          v.pause();
+          v.src = "";
+          v.load();
+        });
         outgoingLayer.innerHTML = "";
       }, 300);
 
@@ -555,6 +562,13 @@ class SinkroPlayer {
       video.muted = true;
       video.playsInline = true;
       video.loop = false;
+      video.onended = () => {
+        if (this.playbackTimer) {
+          clearTimeout(this.playbackTimer);
+          this.playbackTimer = null;
+        }
+        this.playNextItem();
+      };
       container.appendChild(video);
       video.play().catch((err) => console.warn("Autoplay video dicegah:", err));
     } else if (item.type === "TEXT") {
