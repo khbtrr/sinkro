@@ -20,6 +20,12 @@ export default function middleware(req: NextRequest, ev: any) {
     return NextResponse.next();
   }
 
+  // Rute API backend di-proxy langsung ke Express yang memiliki handler error JSON sendiri
+  // Jangan intercept atau redirect request API ke HTML /sign-in
+  if (req.nextUrl.pathname.startsWith("/api/")) {
+    return NextResponse.next();
+  }
+
   return clerkMiddleware(async (auth, request) => {
     if (!isPublicRoute(request)) {
       try {

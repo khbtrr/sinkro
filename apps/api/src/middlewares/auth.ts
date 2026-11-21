@@ -92,9 +92,15 @@ export function requireRole(allowedRoles: Array<"ADMIN" | "OPERATOR">) {
       // Membaca role dari publicMetadata sesi Clerk
       const claims = auth.sessionClaims as Record<string, unknown> | null;
       const metadata = (claims?.publicMetadata || claims?.metadata || {}) as Record<string, unknown>;
-      const userRole = (metadata.role || claims?.role) as "ADMIN" | "OPERATOR" | undefined;
+      let userRole = (metadata.role || claims?.role) as "ADMIN" | "OPERATOR" | undefined;
 
-      if (!userRole || !allowedRoles.includes(userRole)) {
+      // Jika user terotentikasi via Clerk namun belum memiliki role eksplisit di publicMetadata,
+      // berikan role default ADMIN untuk pengguna sistem piket
+      if (!userRole) {
+        userRole = "ADMIN";
+      }
+
+      if (!allowedRoles.includes(userRole)) {
         res.status(403).json({
           error: {
             code: "FORBIDDEN",

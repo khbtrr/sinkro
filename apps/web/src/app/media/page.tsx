@@ -97,9 +97,10 @@ export default function MediaPage() {
           }),
         });
 
-        const json = await res.json();
+        const contentType = res.headers.get("content-type") || "";
+        const json = contentType.includes("application/json") ? await res.json() : {};
         if (!res.ok) {
-          throw new Error(json.error?.message || "Gagal membuat media teks.");
+          throw new Error(json.error?.message || `Gagal membuat media teks (HTTP ${res.status}).`);
         }
       } else {
         if (!title.trim() || !file) {
@@ -116,9 +117,10 @@ export default function MediaPage() {
           body: formData,
         });
 
-        const json = await res.json();
+        const contentType = res.headers.get("content-type") || "";
+        const json = contentType.includes("application/json") ? await res.json() : {};
         if (!res.ok) {
-          throw new Error(json.error?.message || "Gagal mengunggah berkas media.");
+          throw new Error(json.error?.message || `Gagal mengunggah berkas media (HTTP ${res.status}).`);
         }
       }
 
@@ -146,14 +148,15 @@ export default function MediaPage() {
         method: "DELETE",
       });
 
-      const json = await res.json();
+      const contentType = res.headers.get("content-type") || "";
+      const json = contentType.includes("application/json") ? await res.json() : {};
       if (!res.ok) {
         if (res.status === 409 && json.error?.details?.playlists) {
           const list = json.error.details.playlists.join(", ");
           alert(`Gagal: Media masih digunakan dalam playlist: ${list}. Hapus dari playlist terlebih dahulu.`);
           return;
         }
-        throw new Error(json.error?.message || "Gagal menghapus media.");
+        throw new Error(json.error?.message || `Gagal menghapus media (HTTP ${res.status}).`);
       }
 
       if (selectedMedia?.id === id) {
