@@ -25,9 +25,26 @@ export async function calculateFileSha256(filePath: string): Promise<string> {
     const hash = crypto.createHash("sha256");
     const stream = createReadStream(filePath);
     stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("end", () => resolve(hash.digest("hex")));
     stream.on("error", (err) => reject(err));
+    stream.on("close", () => resolve(hash.digest("hex")));
   });
+}
+
+/**
+ * Memindahkan berkas secara aman dengan proteksi lock file di Windows (EBUSY/EPERM/EXDEV)
+ */
+export async function safeMoveFile(source: string, destination: string): Promise<void> {
+  try {
+    await fs.rename(source, destination);
+  } catch (err: any) {
+    if (err.code === "EXDEV" || err.code === "EBUSY" || err.code === "EPERM") {
+      await new Promise((r) => setTimeout(r, 100));
+      await fs.copyFile(source, destination);
+      await fs.unlink(source).catch(() => {});
+    } else {
+      throw err;
+    }
+  }
 }
 
 /**
@@ -40,14 +57,15 @@ export async function validateMediaFileType(
   const result = await fileTypeFromFile(filePath);
 
   if (declaredType === "VIDEO") {
-    if (!result || result.mime !== "video/mp4") {
+    const validVideoMimes = ["video/mp4", "video/quicktime", "video/webm", "video/x-m4v"];
+    if (!result || !validVideoMimes.includes(result.mime)) {
       throw new ApiError(
         400,
         "VALIDATION_ERROR",
         `Berkas video harus berformat MP4 yang valid (terdeteksi: ${result ? result.mime : "tidak dikenal"}).`
       );
     }
-    return { mimeType: result.mime };
+    return { mimeType: result.mime === "video/quicktime" || result.mime === "video/x-m4v" ? "video/mp4" : result.mime };
   }
 
   if (declaredType === "IMAGE") {

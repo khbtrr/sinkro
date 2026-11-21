@@ -17,6 +17,7 @@ import {
   calculateFileSha256,
   validateMediaFileType,
   validateAndExtractHtmlZip,
+  safeMoveFile,
 } from "../../services/storage.js";
 
 export const adminMediaRouter = Router();
@@ -135,9 +136,9 @@ adminMediaRouter.post(
         await validateAndExtractHtmlZip(file.path, bundleDir);
         bundlePath = bundleDir;
         // Pindahkan berkas zip asli
-        await fs.rename(file.path, finalStoragePath);
+        await safeMoveFile(file.path, finalStoragePath);
       } else {
-        await fs.rename(file.path, finalStoragePath);
+        await safeMoveFile(file.path, finalStoragePath);
       }
 
       tempFilePath = null; // Sudah berhasil dipindahkan

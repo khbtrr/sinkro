@@ -53,10 +53,14 @@ export function errorHandler(
   }
 
   console.error("Unhandled Internal Server Error:", err);
+  const errorMessage = err instanceof Error ? err.message : String(err);
   res.status(500).json({
     error: {
       code: "INTERNAL",
-      message: "Terjadi kesalahan internal pada server",
+      message: process.env.NODE_ENV === "production"
+        ? "Terjadi kesalahan internal pada server"
+        : `Kesalahan server: ${errorMessage}`,
+      details: process.env.NODE_ENV === "production" ? undefined : (err instanceof Error ? err.stack : undefined),
     },
   });
 }
