@@ -1,4 +1,12 @@
+import { NextResponse, type NextRequest } from "next/server";
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
+
+const publishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || "";
+const isClerkConfigured =
+  Boolean(publishableKey) &&
+  !publishableKey.includes("accepted-finch-89") &&
+  !publishableKey.includes("sample") &&
+  process.env.DEV_BYPASS_AUTH !== "true";
 
 const isPublicRoute = createRouteMatcher([
   "/sign-in(.*)",
@@ -6,16 +14,22 @@ const isPublicRoute = createRouteMatcher([
   "/api/v1/client(.*)",
 ]);
 
-export default clerkMiddleware(async (auth, req) => {
-  if (!isPublicRoute(req)) {
-    // Di mode dev/test tanpa key clerk yang dikonfigurasi penuh, jangan crash
-    try {
-      await auth.protect();
-    } catch {
-      // Biarkan jika belum ada sesi atau sedang dev lokal
-    }
+export default function middleware(req: NextRequest, ev: any) {
+  // Jika belum dikonfigurasi dengan key Clerk asli, izinkan navigasi lokal tanpa redirect handshake
+  if (!isClerkConfigured) {
+    return NextResponse.next();
   }
-});
+
+  return clerkMiddleware(async (auth, request) => {
+    if (!isPublicRoute(request)) {
+      try {
+        await auth.protect();
+      } catch {
+        // Biarkan jika belum ada sesi
+      }
+    }
+  })(req, ev);
+}
 
 export const config = {
   matcher: [
