@@ -22,7 +22,15 @@ app.use(
   cors({
     origin: true,
     credentials: true,
-    allowedHeaders: ["Content-Type", "Authorization", "X-Client-Token", "x-test-role", "x-test-user-id"],
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "X-Client-Token",
+      "X-Client-Id",
+      "X-Pairing-Code",
+      "x-test-role",
+      "x-test-user-id",
+    ],
   })
 );
 app.use(express.json({ limit: "10mb" }));

@@ -1,6 +1,6 @@
 import "./style.css";
 
-const API_BASE = ""; // Menggunakan path relatif reverse proxy Caddy (/api/v1/...)
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
 const CACHE_NAME = "sinkro-media-v1";
 
 export interface ClientManifestItem {
