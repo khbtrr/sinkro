@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
+import { useAuth } from "@clerk/nextjs";
 import { ConfirmModal } from "../components/ConfirmModal";
 
 interface ClientDevice {
@@ -17,6 +18,7 @@ interface ClientDevice {
 }
 
 export default function ClientsPage() {
+  const { getToken } = useAuth();
   const [clients, setClients] = useState<ClientDevice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -35,10 +37,22 @@ export default function ClientsPage() {
     onConfirm: () => {},
   });
 
+  const getAuthHeaders = useCallback(async () => {
+    const headers: Record<string, string> = {};
+    try {
+      const token = await getToken();
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+    } catch {
+      // Abaikan jika auth tidak aktif
+    }
+    return headers;
+  }, [getToken]);
+
   const fetchClients = useCallback(async () => {
     try {
       setError(null);
-      const res = await fetch("/api/v1/admin/clients");
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/v1/admin/clients", { headers });
       if (!res.ok) {
         if (res.status === 401) {
           setError("Silakan masuk dengan akun Admin atau Operator untuk melihat status perangkat.");
@@ -54,7 +68,7 @@ export default function ClientsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [getAuthHeaders]);
 
   useEffect(() => {
     fetchClients();
@@ -80,8 +94,10 @@ export default function ClientsPage() {
 
   const executeRevoke = async (id: string) => {
     try {
+      const headers = await getAuthHeaders();
       const res = await fetch(`/api/v1/admin/clients/${id}/revoke`, {
         method: "POST",
+        headers,
       });
       if (!res.ok) {
         throw new Error("Gagal mencabut izin perangkat.");
@@ -92,6 +108,46 @@ export default function ClientsPage() {
         isOpen: true,
         title: "Gagal Mencabut Izin",
         message: err instanceof Error ? err.message : "Terjadi kesalahan saat mencabut izin perangkat",
+        confirmText: "Tutup",
+        alertOnly: true,
+        isDestructive: true,
+        onConfirm: () => setConfirmModal((prev) => ({ ...prev, isOpen: false })),
+      });
+    }
+  };
+
+  const handleDelete = (id: string, name: string | null) => {
+    setConfirmModal({
+      isOpen: true,
+      title: "Hapus Perangkat TV",
+      message: `Apakah Anda yakin ingin menghapus data perangkat "${name || id}" dari sistem? Data perangkat akan dihapus secara permanen dari daftar. Jika perangkat dinyalakan kembali, TV harus melakukan pairing ulang.`,
+      confirmText: "Hapus Perangkat",
+      isDestructive: true,
+      alertOnly: false,
+      onConfirm: async () => {
+        setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+        await executeDelete(id);
+      },
+    });
+  };
+
+  const executeDelete = async (id: string) => {
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/v1/admin/clients/${id}`, {
+        method: "DELETE",
+        headers,
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json.error?.message || "Gagal menghapus perangkat TV.");
+      }
+      fetchClients();
+    } catch (err: unknown) {
+      setConfirmModal({
+        isOpen: true,
+        title: "Gagal Menghapus Perangkat",
+        message: err instanceof Error ? err.message : "Terjadi kesalahan saat menghapus perangkat TV",
         confirmText: "Tutup",
         alertOnly: true,
         isDestructive: true,
@@ -229,14 +285,24 @@ export default function ClientsPage() {
                       </td>
 
                       <td className="px-4 py-3 text-right">
-                        {client.status === "APPROVED" && (
+                        <div className="flex items-center justify-end gap-2">
+                          {client.status === "APPROVED" && (
+                            <button
+                              onClick={() => handleRevoke(client.id, client.device_name)}
+                              className="nb-button-danger px-2.5 py-1 text-xs"
+                              title="Cabut izin penayangan TV (TV kembali ke status pairing)"
+                            >
+                              Cabut Izin
+                            </button>
+                          )}
                           <button
-                            onClick={() => handleRevoke(client.id, client.device_name)}
-                            className="nb-button-danger px-2.5 py-1 text-xs"
+                            onClick={() => handleDelete(client.id, client.device_name)}
+                            className="border-2 border-[#111111] bg-[#FFFFFF] hover:bg-[#D7263D] hover:text-[#FFFFFF] px-2.5 py-1 text-xs font-bold font-mono transition-all shadow-[2px_2px_0px_#111111] hover:shadow-[1px_1px_0px_#111111] hover:translate-x-[1px] hover:translate-y-[1px]"
+                            title="Hapus perangkat dari daftar sistem"
                           >
-                            Cabut Izin
+                            Hapus
                           </button>
-                        )}
+                        </div>
                       </td>
                     </tr>
                   );

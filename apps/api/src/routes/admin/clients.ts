@@ -201,6 +201,56 @@ adminClientsRouter.post("/:id/revoke", requireRole(["ADMIN"]), async (req, res, 
 });
 
 /**
+ * DELETE /api/v1/admin/clients/:id
+ * Menghapus data perangkat TV dari sistem (DEC-004, DEC-009).
+ */
+adminClientsRouter.delete("/:id", requireRole(["ADMIN"]), async (req, res, next) => {
+  try {
+    const clientId = String(req.params.id);
+    const adminId = req.user!.userId;
+
+    const client = await prisma.client.findUnique({
+      where: { id: clientId },
+    });
+
+    if (!client) {
+      throw new ApiError(404, "NOT_FOUND", "Perangkat TV tidak ditemukan");
+    }
+
+    // Bersihkan token sementara jika masih ada
+    temporaryApprovedTokenMap.delete(clientId);
+
+    await prisma.client.delete({
+      where: { id: clientId },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorType: "USER",
+        actorId: adminId,
+        action: "CLIENT_DELETED",
+        targetType: "CLIENT",
+        targetId: clientId,
+        detail: {
+          deviceName: client.deviceName,
+          fingerprint: client.deviceFingerprint,
+          previousStatus: client.status,
+        },
+      },
+    });
+
+    res.status(200).json({
+      data: {
+        client_id: clientId,
+        deleted: true,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
  * GET /api/v1/admin/clients
  * Menampilkan daftar seluruh TV client beserta status koneksi (ONLINE / OFFLINE).
  */
