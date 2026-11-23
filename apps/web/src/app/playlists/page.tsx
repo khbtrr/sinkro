@@ -433,21 +433,7 @@ export default function PlaylistsPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleToggleDefault(selectedPlaylist.id, selectedPlaylist.is_default)}
-                className="nb-button-secondary px-3 py-1.5 text-xs"
-              >
-                {selectedPlaylist.is_default ? "Lepas Status Default" : "Jadikan Default"}
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveItems}
-                disabled={saving}
-                className="nb-button-primary px-4 py-1.5 text-xs disabled:opacity-50"
-              >
-                {saving ? "Menyimpan..." : "Simpan Susunan (Naik Versi)"}
-              </button>
+              {/* Aksi destruktif — paling kiri */}
               <button
                 type="button"
                 onClick={() => handleDeletePlaylist(selectedPlaylist.id, selectedPlaylist.name)}
@@ -455,6 +441,23 @@ export default function PlaylistsPage() {
                 title="Hapus playlist ini"
               >
                 Hapus Playlist
+              </button>
+              {/* Aksi sekunder */}
+              <button
+                type="button"
+                onClick={() => handleToggleDefault(selectedPlaylist.id, selectedPlaylist.is_default)}
+                className="nb-button-secondary px-3 py-1.5 text-xs"
+              >
+                {selectedPlaylist.is_default ? "Lepas Status Default" : "Jadikan Default"}
+              </button>
+              {/* Aksi primer — paling kanan */}
+              <button
+                type="button"
+                onClick={handleSaveItems}
+                disabled={saving}
+                className="nb-button-primary px-4 py-1.5 text-xs disabled:opacity-50"
+              >
+                {saving ? "Menyimpan..." : "Simpan Susunan (Naik Versi)"}
               </button>
             </div>
           </div>
