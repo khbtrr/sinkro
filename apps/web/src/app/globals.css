@@ -89,3 +89,97 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   outline: 2px solid var(--color-accent) !important;
   outline-offset: 2px !important;
 }
+
+/* =========================================================================
+   Neo-Brutalism Overrides untuk Clerk Auth & User Profile Components
+   ========================================================================= */
+.cl-card,
+.cl-modalContent,
+.cl-userButtonPopoverCard,
+.cl-userProfile-root {
+  border: 2px solid var(--color-border) !important;
+  box-shadow: 4px 4px 0px var(--color-border) !important;
+  border-radius: 0px !important;
+}
+
+.cl-modalBackdrop {
+  background-color: rgba(17, 17, 17, 0.7) !important;
+  backdrop-filter: none !important;
+}
+
+.cl-avatarBox,
+.cl-userButtonAvatarBox,
+.cl-userButtonAvatarImage,
+.cl-userPreviewAvatarBox,
+.cl-userPreviewAvatarImage,
+.cl-userPreviewAvatarContainer {
+  border-radius: 0px !important;
+}
+
+.cl-userButtonTrigger {
+  border: 2px solid var(--color-border) !important;
+  border-radius: 0px !important;
+  box-shadow: 2px 2px 0px var(--color-border) !important;
+  transition: transform 100ms ease, box-shadow 100ms ease !important;
+}
+.cl-userButtonTrigger:hover {
+  transform: translate(1px, 1px) !important;
+  box-shadow: 1px 1px 0px var(--color-border) !important;
+}
+
+.cl-formButtonPrimary {
+  background-color: var(--color-accent) !important;
+  color: #111111 !important;
+  border: 2px solid var(--color-border) !important;
+  box-shadow: 2px 2px 0px var(--color-border) !important;
+  border-radius: 0px !important;
+  font-weight: 700 !important;
+  transition: transform 100ms ease, box-shadow 100ms ease !important;
+}
+.cl-formButtonPrimary:hover {
+  background-color: var(--color-accent) !important;
+  transform: translate(1px, 1px) !important;
+  box-shadow: 1px 1px 0px var(--color-border) !important;
+}
+.cl-formButtonPrimary:active {
+  transform: translate(2px, 2px) !important;
+  box-shadow: 0px 0px 0px var(--color-border) !important;
+}
+
+.cl-formFieldInput {
+  border: 2px solid var(--color-border) !important;
+  border-radius: 0px !important;
+  box-shadow: none !important;
+  background-color: #FFFFFF !important;
+  font-family: "JetBrains Mono", monospace !important;
+}
+.cl-formFieldInput:focus {
+  border-color: var(--color-accent) !important;
+  box-shadow: 2px 2px 0px var(--color-border) !important;
+}
+
+.cl-footerActionLink {
+  color: var(--color-accent) !important;
+  font-weight: 700 !important;
+  text-decoration: underline !important;
+}
+
+.cl-userButtonPopoverActionButton {
+  border-radius: 0px !important;
+  border: 1px solid transparent !important;
+  transition: all 100ms ease !important;
+}
+.cl-userButtonPopoverActionButton:hover {
+  background-color: var(--color-bg) !important;
+  border-color: var(--color-border) !important;
+  transform: translate(1px, 1px) !important;
+}
+
+.cl-badge {
+  border: 1px solid var(--color-border) !important;
+  border-radius: 0px !important;
+  background-color: var(--color-bg) !important;
+  color: var(--color-fg) !important;
+  font-family: "JetBrains Mono", monospace !important;
+}
+

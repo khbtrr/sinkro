@@ -8,6 +8,7 @@ import {
 } from "@clerk/nextjs";
 import { Suspense } from "react";
 import Link from "next/link";
+import { clerkNeoBrutalismTheme } from "../lib/clerkTheme";
 
 export const metadata: Metadata = {
   title: "SINKRO - Digital Signage CMS",
@@ -140,7 +141,7 @@ export default function RootLayout({
       </head>
       <body>
         {isClerkConfigured ? (
-          <ClerkProvider>{content}</ClerkProvider>
+          <ClerkProvider appearance={clerkNeoBrutalismTheme}>{content}</ClerkProvider>
         ) : (
           content
         )}
