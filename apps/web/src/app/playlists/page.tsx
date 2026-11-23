@@ -446,7 +446,7 @@ export default function PlaylistsPage() {
               <button
                 type="button"
                 onClick={() => handleToggleDefault(selectedPlaylist.id, selectedPlaylist.is_default)}
-                className="nb-button-secondary px-3 py-1.5 text-xs"
+                className="nb-button-secondary px-3 py-1.5 text-xs !shadow-[2px_2px_0px_#111111] hover:!shadow-[1px_1px_0px_#111111]"
               >
                 {selectedPlaylist.is_default ? "Lepas Status Default" : "Jadikan Default"}
               </button>
