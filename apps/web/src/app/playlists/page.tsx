@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { ConfirmModal } from "../../components/ConfirmModal";
 
 interface MediaItem {
   id: string;
@@ -46,6 +47,20 @@ export default function PlaylistsPage() {
   const [isDefaultNew, setIsDefaultNew] = useState(false);
   const [mobileTab, setMobileTab] = useState<"MEDIA" | "PLAYLIST">("PLAYLIST");
   const [notification, setNotification] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [confirmModal, setConfirmModal] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    isDestructive?: boolean;
+    alertOnly?: boolean;
+    onConfirm: () => void;
+  }>({
+    isOpen: false,
+    title: "",
+    message: "",
+    onConfirm: () => {},
+  });
 
   const fetchPlaylists = useCallback(async () => {
     try {
@@ -129,7 +144,15 @@ export default function PlaylistsPage() {
       loadPlaylistDetail(json.data.id);
       showNotice("success", `Playlist "${json.data.name}" berhasil dibuat.`);
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Terjadi kesalahan");
+      setConfirmModal({
+        isOpen: true,
+        title: "Gagal Membuat Playlist",
+        message: err instanceof Error ? err.message : "Terjadi kesalahan saat membuat playlist baru",
+        confirmText: "Tutup",
+        alertOnly: true,
+        isDestructive: true,
+        onConfirm: () => setConfirmModal((prev) => ({ ...prev, isOpen: false })),
+      });
     }
   };
 
@@ -149,7 +172,68 @@ export default function PlaylistsPage() {
       }
       showNotice("success", !currentVal ? "Playlist diatur sebagai default." : "Status default dilepas.");
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Terjadi kesalahan");
+      setConfirmModal({
+        isOpen: true,
+        title: "Gagal Mengubah Status",
+        message: err instanceof Error ? err.message : "Terjadi kesalahan saat mengubah status default playlist",
+        confirmText: "Tutup",
+        alertOnly: true,
+        isDestructive: true,
+        onConfirm: () => setConfirmModal((prev) => ({ ...prev, isOpen: false })),
+      });
+    }
+  };
+
+  const handleDeletePlaylist = (playlistId: string, playlistName: string) => {
+    setConfirmModal({
+      isOpen: true,
+      title: "Hapus Playlist",
+      message: `Apakah Anda yakin ingin menghapus playlist "${playlistName}"? Seluruh susunan urutan media di dalamnya akan dihapus. Perhatian: Playlist tidak dapat dihapus jika masih digunakan dalam jadwal siaran aktif.`,
+      confirmText: "Hapus Playlist",
+      isDestructive: true,
+      alertOnly: false,
+      onConfirm: async () => {
+        setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+        await executeDeletePlaylist(playlistId);
+      },
+    });
+  };
+
+  const executeDeletePlaylist = async (playlistId: string) => {
+    try {
+      const res = await fetch(`/api/v1/admin/playlists/${playlistId}`, {
+        method: "DELETE",
+      });
+
+      const json = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        setConfirmModal({
+          isOpen: true,
+          title: "Gagal Menghapus Playlist",
+          message: json.error?.message || "Terjadi kesalahan saat menghapus playlist.",
+          confirmText: "Tutup",
+          alertOnly: true,
+          isDestructive: true,
+          onConfirm: () => setConfirmModal((prev) => ({ ...prev, isOpen: false })),
+        });
+        return;
+      }
+
+      showNotice("success", "Playlist berhasil dihapus.");
+      setSelectedPlaylist(null);
+      setCurrentItems([]);
+      await fetchPlaylists();
+    } catch (err: unknown) {
+      setConfirmModal({
+        isOpen: true,
+        title: "Kesalahan Jaringan",
+        message: err instanceof Error ? err.message : "Terjadi kesalahan jaringan saat menghapus playlist.",
+        confirmText: "Tutup",
+        alertOnly: true,
+        isDestructive: true,
+        onConfirm: () => setConfirmModal((prev) => ({ ...prev, isOpen: false })),
+      });
     }
   };
 
@@ -348,19 +432,29 @@ export default function PlaylistsPage() {
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
+                type="button"
                 onClick={() => handleToggleDefault(selectedPlaylist.id, selectedPlaylist.is_default)}
                 className="nb-button-secondary px-3 py-1.5 text-xs"
               >
                 {selectedPlaylist.is_default ? "Lepas Status Default" : "Jadikan Default"}
               </button>
               <button
+                type="button"
                 onClick={handleSaveItems}
                 disabled={saving}
                 className="nb-button-primary px-4 py-1.5 text-xs disabled:opacity-50"
               >
                 {saving ? "Menyimpan..." : "Simpan Susunan (Naik Versi)"}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeletePlaylist(selectedPlaylist.id, selectedPlaylist.name)}
+                className="border-2 border-[#111111] bg-[#FFFFFF] text-[#D7263D] hover:bg-[#D7263D] hover:text-[#FFFFFF] px-3 py-1.5 text-xs font-bold font-mono transition-all shadow-[2px_2px_0px_#111111] hover:shadow-[1px_1px_0px_#111111] hover:translate-x-[1px] hover:translate-y-[1px]"
+                title="Hapus playlist ini"
+              >
+                Hapus Playlist
               </button>
             </div>
           </div>
@@ -606,6 +700,12 @@ export default function PlaylistsPage() {
           </div>
         </div>
       )}
+
+      {/* Modal Dialog Konfirmasi Neo-Brutalist */}
+      <ConfirmModal
+        {...confirmModal}
+        onCancel={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
+      />
     </div>
   );
 }
