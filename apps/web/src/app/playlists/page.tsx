@@ -437,7 +437,7 @@ export default function PlaylistsPage() {
               <button
                 type="button"
                 onClick={() => handleDeletePlaylist(selectedPlaylist.id, selectedPlaylist.name)}
-                className="border-2 border-[#111111] bg-[#FFFFFF] text-[#D7263D] hover:bg-[#D7263D] hover:text-[#FFFFFF] px-3 py-1.5 text-xs font-bold font-mono transition-all shadow-[2px_2px_0px_#111111] hover:shadow-[1px_1px_0px_#111111] hover:translate-x-[1px] hover:translate-y-[1px]"
+                className="inline-flex items-center justify-center border-2 border-[#111111] bg-[#FFFFFF] text-[#D7263D] hover:bg-[#D7263D] hover:text-[#FFFFFF] px-3 py-1.5 text-xs font-bold font-mono cursor-pointer transition-all shadow-[2px_2px_0px_#111111] hover:shadow-[1px_1px_0px_#111111] hover:translate-x-[1px] hover:translate-y-[1px] active:shadow-none active:translate-x-[2px] active:translate-y-[2px]"
                 title="Hapus playlist ini"
               >
                 Hapus Playlist
@@ -446,7 +446,7 @@ export default function PlaylistsPage() {
               <button
                 type="button"
                 onClick={() => handleToggleDefault(selectedPlaylist.id, selectedPlaylist.is_default)}
-                className="nb-button-secondary px-3 py-1.5 text-xs !shadow-[2px_2px_0px_#111111] hover:!shadow-[1px_1px_0px_#111111]"
+                className="inline-flex items-center justify-center border-2 border-[#111111] bg-[#FFFFFF] text-[#111111] hover:bg-[#F5F0E8] px-3 py-1.5 text-xs font-bold font-mono cursor-pointer transition-all shadow-[2px_2px_0px_#111111] hover:shadow-[1px_1px_0px_#111111] hover:translate-x-[1px] hover:translate-y-[1px] active:shadow-none active:translate-x-[2px] active:translate-y-[2px]"
               >
                 {selectedPlaylist.is_default ? "Lepas Status Default" : "Jadikan Default"}
               </button>
@@ -455,7 +455,7 @@ export default function PlaylistsPage() {
                 type="button"
                 onClick={handleSaveItems}
                 disabled={saving}
-                className="nb-button-primary px-4 py-1.5 text-xs disabled:opacity-50"
+                className="inline-flex items-center justify-center border-2 border-[#111111] bg-[#FF5C00] text-[#111111] px-4 py-1.5 text-xs font-bold font-mono cursor-pointer transition-all shadow-[2px_2px_0px_#111111] hover:shadow-[1px_1px_0px_#111111] hover:translate-x-[1px] hover:translate-y-[1px] active:shadow-none active:translate-x-[2px] active:translate-y-[2px] disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {saving ? "Menyimpan..." : "Simpan Susunan (Naik Versi)"}
               </button>

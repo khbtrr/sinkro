@@ -31,57 +31,59 @@
   }
 }
 
-/* Neo-brutalist utility classes */
-.nb-box {
-  background-color: var(--color-surface);
-  border: 2px solid var(--color-border);
-  box-shadow: 4px 4px 0px var(--color-border);
-}
+@layer components {
+  /* Neo-brutalist component classes */
+  .nb-box {
+    background-color: var(--color-surface);
+    border: 2px solid var(--color-border);
+    box-shadow: 4px 4px 0px var(--color-border);
+  }
 
-.nb-input {
-  background-color: var(--color-surface);
-  border: 2px solid var(--color-border);
-  box-shadow: 2px 2px 0px var(--color-border);
-  color: var(--color-fg);
-  outline: none;
-}
-.nb-input:focus {
-  border-color: var(--color-accent);
-  box-shadow: 4px 4px 0px var(--color-border);
-}
+  .nb-input {
+    background-color: var(--color-surface);
+    border: 2px solid var(--color-border);
+    box-shadow: 2px 2px 0px var(--color-border);
+    color: var(--color-fg);
+    outline: none;
+  }
+  .nb-input:focus {
+    border-color: var(--color-accent);
+    box-shadow: 4px 4px 0px var(--color-border);
+  }
 
-.nb-btn, .nb-button-secondary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  border: 2px solid var(--color-border);
-  box-shadow: 4px 4px 0px var(--color-border);
-  background-color: var(--color-surface);
-  color: var(--color-fg);
-  padding: 8px 16px;
-  cursor: pointer;
-  transition: transform 100ms ease, box-shadow 100ms ease;
-}
+  .nb-btn, .nb-button-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    border: 2px solid var(--color-border);
+    box-shadow: 4px 4px 0px var(--color-border);
+    background-color: var(--color-surface);
+    color: var(--color-fg);
+    padding: 8px 16px;
+    cursor: pointer;
+    transition: transform 100ms ease, box-shadow 100ms ease;
+  }
 
-.nb-btn:hover, .nb-button-secondary:hover {
-  transform: translate(2px, 2px);
-  box-shadow: 2px 2px 0px var(--color-border);
-}
+  .nb-btn:hover, .nb-button-secondary:hover {
+    transform: translate(2px, 2px);
+    box-shadow: 2px 2px 0px var(--color-border);
+  }
 
-.nb-btn:active, .nb-button-secondary:active {
-  transform: translate(4px, 4px);
-  box-shadow: 0px 0px 0px var(--color-border);
-}
+  .nb-btn:active, .nb-button-secondary:active {
+    transform: translate(4px, 4px);
+    box-shadow: 0px 0px 0px var(--color-border);
+  }
 
-.nb-btn-primary, .nb-button-primary {
-  background-color: var(--color-accent) !important;
-  color: #111111 !important;
-}
+  .nb-btn-primary, .nb-button-primary {
+    background-color: var(--color-accent) !important;
+    color: #111111 !important;
+  }
 
-.nb-btn-danger, .nb-button-danger {
-  background-color: var(--color-danger) !important;
-  color: #FFFFFF !important;
+  .nb-btn-danger, .nb-button-danger {
+    background-color: var(--color-danger) !important;
+    color: #FFFFFF !important;
+  }
 }
 
 /* Accessibility Focus States */
