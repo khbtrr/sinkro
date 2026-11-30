@@ -12,6 +12,7 @@ const isPublicRoute = createRouteMatcher([
   "/sign-in(.*)",
   "/sign-up(.*)",
   "/api/v1/client(.*)",
+  "/api/v2/client(.*)",
 ]);
 
 export default function middleware(req: NextRequest, ev: any) {

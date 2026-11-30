@@ -19,8 +19,17 @@ COPY --from=builder /app/apps/player/dist /usr/share/nginx/html/player
 COPY <<EOF /etc/nginx/conf.d/default.conf
 server {
     listen 5173;
+    location = /player/index.html {
+        alias /usr/share/nginx/html/player/index.html;
+        add_header Cache-Control "no-cache, no-store, must-revalidate";
+    }
+    location /player/assets/ {
+        alias /usr/share/nginx/html/player/assets/;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
     location /player/ {
         alias /usr/share/nginx/html/player/;
+        add_header Cache-Control "no-cache";
         try_files \$uri \$uri/ /player/index.html;
     }
 }

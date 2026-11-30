@@ -1,3 +1,5 @@
+import { compareSchedules } from "./timeline.js";
+
 export interface ScheduleEntity {
   id: string;
   name: string;
@@ -6,16 +8,14 @@ export interface ScheduleEntity {
   endAt?: Date | string | null;
   priority: number;
   isActive: boolean;
+  targetAll?: boolean;
   createdAt: Date | string;
 }
 
 /**
- * Menentukan jadwal yang aktif pada waktu tertentu berdasarkan aturan deterministik DEC-015:
+ * Menentukan jadwal yang aktif pada waktu tertentu berdasarkan aturan deterministik DEC-015 & DEC-022:
  * Kriteria aktif: is_active = true, start_at <= now, dan (end_at == null ATAU end_at > now).
- * Tie-break pemenang jika terjadi overlap:
- * 1. priority DESC (prioritas tertinggi)
- * 2. start_at DESC (jadwal yang mulai paling baru)
- * 3. created_at DESC (jadwal yang dibuat paling akhir)
+ * Tie-break pemenang jika terjadi overlap mengikuti compareSchedules.
  */
 export function resolveActiveSchedule<T extends ScheduleEntity>(
   schedules: T[],
@@ -41,24 +41,7 @@ export function resolveActiveSchedule<T extends ScheduleEntity>(
     return null;
   }
 
-  activeCandidates.sort((a, b) => {
-    // 1. Priority DESC
-    if (b.priority !== a.priority) {
-      return b.priority - a.priority;
-    }
-
-    // 2. start_at DESC
-    const aStart = new Date(a.startAt).getTime();
-    const bStart = new Date(b.startAt).getTime();
-    if (bStart !== aStart) {
-      return bStart - aStart;
-    }
-
-    // 3. created_at DESC
-    const aCreated = new Date(a.createdAt).getTime();
-    const bCreated = new Date(b.createdAt).getTime();
-    return bCreated - aCreated;
-  });
+  activeCandidates.sort(compareSchedules);
 
   return activeCandidates[0];
 }

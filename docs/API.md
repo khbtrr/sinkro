@@ -149,8 +149,87 @@ Client polling berkala untuk mendapatkan manifest konten aktif (DEC-001, DEC-010
 - Status Codes: `200 OK`, `401 UNAUTHORIZED` (token invalid atau berstatus REVOKED), `403 FORBIDDEN` (status PENDING).
 - Aturan bisnis:
   - Setiap request memperbarui `last_seen_at` client.
+  - Di rilis 2.0, endpoint V1 bertindak sebagai adapter kompatibilitas di atas timeline engine yang mengevaluasi grup client pada titik waktu `now` (DEC-033).
   - Manifest version dihitung sebagai hash sha256 dari gabungan (`schedule_id`, `playlist_version`, dan daftar `sha256` media terurut position).
-  - Jika tidak ada jadwal aktif yang memenuhi rentang waktu saat ini, sistem mengambil playlist default (`is_default = true`, DEC-016). Jika playlist default juga belum diatur, `items` bernilai `[]`.
+  - Jika tidak ada jadwal aktif yang memenuhi rentang waktu saat ini, sistem mengikuti rantai fallback: default grup tertinggi -> default global (`is_default = true`, DEC-016, DEC-023) -> `items: []`.
+
+### 3.3b Ambil Manifest Timeline v2 (Rilis 2.0)
+
+`GET /api/v2/client/manifest`
+
+Endpoint sinkronisasi utama untuk Player 2.0 yang mengembalikan timeline slot lookahead (default 48 jam), kamus playlist untuk prefetch media, waktu server, dan versi minimal player (DEC-025, DEC-033, DEC-034, FR-13, FR-14).
+
+- Auth: Header `X-Client-Token: <device_token>`.
+- Header Opsional: `X-Player-Version: <semver>` (misal `2.0.0`, disimpan ke `client.app_version`).
+- Query: `?since=<manifest_v2_hash>` (opsional).
+- Response `200` (Konten Unchanged):
+  ```json
+  {
+    "data": {
+      "unchanged": true,
+      "manifest_version": "9c12ab...",
+      "poll_interval_seconds": 60,
+      "server_time": "2026-11-30T03:30:00.000Z",
+      "min_player_version": "2.0.0"
+    }
+  }
+  ```
+- Response `200` (Berubah atau Pertama Kali):
+  ```json
+  {
+    "data": {
+      "unchanged": false,
+      "manifest_version": "9c12ab...",
+      "poll_interval_seconds": 60,
+      "server_time": "2026-11-30T03:30:00.000Z",
+      "min_player_version": "2.0.0",
+      "window": {
+        "from": "2026-11-30T03:30:00.000Z",
+        "to": "2026-12-02T03:30:00.000Z"
+      },
+      "slots": [
+        {
+          "from": null,
+          "to": "2026-11-30T05:00:00.000Z",
+          "source": "GROUP_DEFAULT",
+          "playlist_id": "d2e8c9a1-7f9a-4b7d-8d8a-1f2e3d4c5b6a"
+        },
+        {
+          "from": "2026-11-30T05:00:00.000Z",
+          "to": "2026-11-30T11:00:00.000Z",
+          "source": "SCHEDULE",
+          "schedule_id": "c1f7b8d0-6f8e-4a6c-9c7f-0e1d2c3b4a5f",
+          "playlist_id": "e4f9d0b2-8a0b-4c8e-9e9b-2a3f4e5d6c7b"
+        },
+        {
+          "from": "2026-11-30T11:00:00.000Z",
+          "to": null,
+          "source": "GROUP_DEFAULT",
+          "playlist_id": "d2e8c9a1-7f9a-4b7d-8d8a-1f2e3d4c5b6a"
+        }
+      ],
+      "playlists": {
+        "d2e8c9a1-7f9a-4b7d-8d8a-1f2e3d4c5b6a": {
+          "name": "Default Lobi",
+          "version": 1,
+          "items": []
+        }
+      }
+    }
+  }
+  ```
+- Aturan bisnis:
+  - Slot pertama menggunakan `from: null` dan slot terakhir menggunakan `to: null` sehingga hash manifest stabil saat `now` bergeser tanpa ada batas jadwal baru yang masuk ke jendela waktu.
+  - `min_player_version` bernilai string semver dari variabel lingkungan `MIN_PLAYER_VERSION`, atau `null` jika tidak diatur.
+
+### 3.3c Heartbeat Client
+
+`POST /api/v1/client/heartbeat`
+
+Memperbarui timestamp `last_seen_at` perangkat TV secara berkala (tiap 30 detik).
+
+- Auth: Header `X-Client-Token: <device_token>`.
+- Response: `204 No Content` (atau `401 UNAUTHORIZED` jika token dicabut).
 
 ### 3.4 Streaming dan Unduh Konten Media
 
@@ -229,7 +308,11 @@ Melihat status semua client yang terdaftar (FR-04, DEC-010).
       {
         "id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
         "device_name": "TV Meja Piket Lt.1",
-        "app_version": "1.0.0",
+        "app_version": "2.0.0",
+        "needs_update": false,
+        "groups": [
+          { "id": "7a1c2d3e-4f5a-6b7c-8d9e-0f1a2b3c4d5e", "name": "Lobi Utama" }
+        ],
         "status": "APPROVED",
         "connection_status": "ONLINE",
         "last_seen_at": "2026-11-20T10:15:30Z",
@@ -239,7 +322,7 @@ Melihat status semua client yang terdaftar (FR-04, DEC-010).
     ]
   }
   ```
-- Aturan: `connection_status` bernilai `ONLINE` jika selisih waktu sekarang dengan `last_seen_at` <= 180 detik; selain itu bernilai `OFFLINE` (DEC-010).
+- Aturan: `connection_status` bernilai `ONLINE` jika selisih waktu sekarang dengan `last_seen_at` <= 180 detik; selain itu bernilai `OFFLINE` (DEC-010). `needs_update` bernilai `true` apabila `MIN_PLAYER_VERSION` diaktifkan dan `app_version` lebih tua dari `MIN_PLAYER_VERSION` (DEC-034).
 
 ### 4.4 Unggah Berkas Media
 
@@ -331,8 +414,8 @@ Membuat konten media tipe `TEXT` dari form dashboard (DEC-002, DEC-013).
 
 ### 4.8 Manajemen Jadwal Tayang (Schedule)
 
-- `GET /api/v1/admin/schedules`: Daftar jadwal tayang.
-- `GET /api/v1/admin/schedules/active`: Menampilkan jadwal yang sedang tayang saat ini sesuai aturan prioritas (DEC-015).
+- `GET /api/v1/admin/schedules`: Daftar jadwal tayang beserta `target_all` dan `targets: [{ id, name }]`.
+- `GET /api/v1/admin/schedules/active`: *(Deprecated di 2.0, digantikan preview per-TV di 2.1)* Menampilkan jadwal global yang sedang tayang saat ini sesuai aturan prioritas (DEC-015).
 - `POST /api/v1/admin/schedules`:
   - Request Body:
     ```json
@@ -342,11 +425,13 @@ Membuat konten media tipe `TEXT` dari form dashboard (DEC-002, DEC-013).
       "start_at": "2026-11-20T05:00:00Z",
       "end_at": "2026-11-20T11:00:00Z",
       "priority": 10,
-      "is_active": true
+      "is_active": true,
+      "target_all": false,
+      "group_ids": ["7a1c2d3e-4f5a-6b7c-8d9e-0f1a2b3c4d5e"]
     }
     ```
-  - Aturan: Input zona waktu WIB dikonversi ke ISO 8601 UTC. `end_at` bersifat opsional (jika kosong, tayang terus). Jika `end_at` diisi, wajib `end_at > start_at`.
-- `PATCH /api/v1/admin/schedules/:id`: Update jadwal atau nonaktifkan (`is_active: false`).
+  - Aturan: Input zona waktu WIB dikonversi ke ISO 8601 UTC. `end_at` bersifat opsional (jika kosong, tayang terus). Jika `end_at` diisi, wajib `end_at > start_at`. `target_all` bernilai default `true`; jika `target_all = false`, `group_ids` wajib berisi minimal 1 UUID grup valid (`400 VALIDATION_ERROR` bila kosong, `404 NOT_FOUND` bila ID grup tidak ditemukan).
+- `PATCH /api/v1/admin/schedules/:id`: Update jadwal, target (`target_all`, `group_ids`), atau nonaktifkan (`is_active: false`).
 - `DELETE /api/v1/admin/schedules/:id`: Hapus jadwal.
 
 ### 4.9 Audit Log & Status Sistem
@@ -367,6 +452,14 @@ Membuat konten media tipe `TEXT` dari form dashboard (DEC-002, DEC-013).
     ```
   - Aturan: `is_low_space` bernilai `true` jika `free_percentage < 10.0` (DEC-018).
 
+### 4.10 Manajemen Grup TV (Rilis 2.0)
+
+- `GET /api/v1/admin/groups` (Auth: `ADMIN` / `OPERATOR`): Daftar grup beserta `priority`, `default_playlist_id`, `default_playlist_name`, `member_count`, dan `member_ids`.
+- `POST /api/v1/admin/groups` (Auth: `ADMIN`): Buat grup baru `{ "name": "Lobi Utama", "priority": 10, "default_playlist_id": null }`. Mengembalikan `409 CONFLICT` bila nama sudah dipakai.
+- `PATCH /api/v1/admin/groups/:id` (Auth: `ADMIN`): Perbarui `name`, `priority`, atau `default_playlist_id`.
+- `PUT /api/v1/admin/groups/:id/members` (Auth: `ADMIN`): Mengganti seluruh anggota grup secara transaksional `{ "client_ids": ["uuid-1", "uuid-2"] }`.
+- `DELETE /api/v1/admin/groups/:id` (Auth: `ADMIN`): Menghapus grup. Mengembalikan `409 CONFLICT` beserta daftar nama jadwal jika grup ini merupakan satu-satunya target pada sebuah jadwal.
+
 ---
 
 ## 5. Ringkasan Endpoint
@@ -375,11 +468,16 @@ Membuat konten media tipe `TEXT` dari form dashboard (DEC-002, DEC-013).
 |:---|:---|:---|:---|:---|
 | POST | `/api/v1/client/register` | Public (Rate Limited) | Registrasi client & generate kode pairing 6 digit | FR-06, DEC-004, DEC-011 |
 | GET | `/api/v1/client/pairing-status` | Header Device + Kode | Polling status pairing dari player TV | DEC-004, DEC-009 |
-| GET | `/api/v1/client/manifest` | Device Token | Polling berkala manifest & sinkronisasi | FR-07, DEC-001, DEC-010, DEC-016 |
+| GET | `/api/v1/client/manifest` | Device Token | Adapter manifest V1 di atas timeline engine | FR-07, DEC-016, DEC-033 |
+| GET | `/api/v2/client/manifest` | Device Token | Manifest timeline lookahead v2 + versi player | FR-13, FR-14, DEC-025, DEC-034 |
+| POST | `/api/v1/client/heartbeat` | Device Token | Heartbeat 30 detik pembaruan `last_seen_at` | FR-04, DEC-010 |
 | GET | `/api/v1/client/media/:id/content` | Device Token | Streaming / unduh konten media lokal | DEC-001, DEC-008 |
 | POST | `/api/v1/admin/clients/pair` | Clerk ADMIN | Setujui pairing perangkat | FR-05, DEC-004, DEC-011 |
 | POST | `/api/v1/admin/clients/:id/revoke` | Clerk ADMIN | Cabut izin perangkat (unpair) | FR-09, DEC-009 |
-| GET | `/api/v1/admin/clients` | Clerk ADMIN/OPERATOR | Monitoring status TV (ONLINE/OFFLINE) | FR-04, DEC-010 |
+| GET | `/api/v1/admin/clients` | Clerk ADMIN/OPERATOR | Monitoring status TV, grup & versi player | FR-04, FR-14, DEC-010, DEC-034 |
+| GET | `/api/v1/admin/groups` | Clerk ADMIN/OPERATOR | Daftar grup TV & default playlist grup | FR-11, DEC-021, DEC-023 |
+| POST/PATCH/DELETE | `/api/v1/admin/groups` | Clerk ADMIN | Kelola grup TV (proteksi 409 jadwal tunggal) | FR-11, DEC-021, DEC-023 |
+| PUT | `/api/v1/admin/groups/:id/members` | Clerk ADMIN | Ganti anggota grup TV secara transaksional | FR-11, DEC-021 |
 | POST | `/api/v1/admin/media` | Clerk ADMIN/OPERATOR | Unggah media binary (Video/Image/HTML zip) | FR-01, DEC-002, DEC-012 |
 | POST | `/api/v1/admin/media/text` | Clerk ADMIN/OPERATOR | Buat media teks judul + isi | FR-01, DEC-002, DEC-013 |
 | GET | `/api/v1/admin/media` | Clerk ADMIN/OPERATOR | Daftar media terpaginasi | FR-01 |
@@ -387,7 +485,7 @@ Membuat konten media tipe `TEXT` dari form dashboard (DEC-002, DEC-013).
 | GET/POST | `/api/v1/admin/playlists` | Clerk ADMIN/OPERATOR | Kelola playlist | FR-02 |
 | PUT | `/api/v1/admin/playlists/:id/items` | Clerk ADMIN/OPERATOR | Perbarui urutan item playlist transaksional | FR-02 |
 | PATCH | `/api/v1/admin/playlists/:id/default`| Clerk ADMIN/OPERATOR | Set playlist default | DEC-016 |
-| GET/POST | `/api/v1/admin/schedules` | Clerk ADMIN/OPERATOR | Kelola jadwal tayang | FR-03, DEC-003, DEC-015 |
-| GET | `/api/v1/admin/schedules/active` | Clerk ADMIN/OPERATOR | Ambil jadwal aktif saat ini | FR-03, DEC-015 |
+| GET/POST | `/api/v1/admin/schedules` | Clerk ADMIN/OPERATOR | Kelola jadwal tayang & target grup/global | FR-03, FR-12, DEC-021, DEC-022 |
+| GET | `/api/v1/admin/schedules/active` | Clerk ADMIN/OPERATOR | Ambil jadwal global aktif (deprecated) | FR-03, DEC-015 |
 | GET | `/api/v1/admin/audit` | Clerk ADMIN/OPERATOR | Riwayat aktivitas dan log gagal sync | FR-10, DEC-018 |
 | GET | `/api/v1/admin/system/disk` | Clerk ADMIN/OPERATOR | Informasi kapasitas penyimpanan media | DEC-018 |

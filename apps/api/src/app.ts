@@ -8,7 +8,9 @@ import { errorHandler } from "./middlewares/errorHandler.js";
 import { clientRegisterRouter } from "./routes/client/register.js";
 import { clientMediaRouter } from "./routes/client/media.js";
 import { clientManifestRouter } from "./routes/client/manifest.js";
+import { clientManifestV2Router } from "./routes/client/manifestV2.js";
 import { adminClientsRouter } from "./routes/admin/clients.js";
+import { adminGroupsRouter } from "./routes/admin/groups.js";
 import { adminMediaRouter } from "./routes/admin/media.js";
 import { adminPlaylistsRouter } from "./routes/admin/playlists.js";
 import { adminSchedulesRouter } from "./routes/admin/schedules.js";
@@ -28,6 +30,7 @@ app.use(
       "X-Client-Token",
       "X-Client-Id",
       "X-Pairing-Code",
+      "X-Player-Version",
       "x-test-role",
       "x-test-user-id",
     ],
@@ -61,7 +64,9 @@ app.get("/health", (_req, res) => {
 app.use("/api/v1/client", clientRegisterRouter);
 app.use("/api/v1/client", clientManifestRouter);
 app.use("/api/v1/client/media", clientMediaRouter);
+app.use("/api/v2/client", clientManifestV2Router);
 app.use("/api/v1/admin/clients", adminClientsRouter);
+app.use("/api/v1/admin/groups", adminGroupsRouter);
 app.use("/api/v1/admin/media", adminMediaRouter);
 app.use("/api/v1/admin/playlists", adminPlaylistsRouter);
 app.use("/api/v1/admin/schedules", adminSchedulesRouter);

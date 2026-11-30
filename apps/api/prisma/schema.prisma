@@ -48,13 +48,14 @@ model Media {
 }
 
 model Playlist {
-  id        String         @id @default(uuid()) @db.Uuid
-  name      String
-  version   Int            @default(1)
-  isDefault Boolean        @default(false) @map("is_default")
-  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz
-  items     PlaylistItem[]
-  schedules Schedule[]
+  id            String         @id @default(uuid()) @db.Uuid
+  name          String
+  version       Int            @default(1)
+  isDefault     Boolean        @default(false) @map("is_default")
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  items         PlaylistItem[]
+  schedules     Schedule[]
+  groupDefaults ClientGroup[]  @relation("GroupDefault")
 
   @@map("playlist")
 }
@@ -73,35 +74,73 @@ model PlaylistItem {
 }
 
 model Schedule {
-  id         String    @id @default(uuid()) @db.Uuid
+  id         String           @id @default(uuid()) @db.Uuid
   name       String
-  playlistId String    @map("playlist_id") @db.Uuid
-  startAt    DateTime  @map("start_at") @db.Timestamptz
-  endAt      DateTime? @map("end_at") @db.Timestamptz
-  priority   Int       @default(0)
-  isActive   Boolean   @default(true) @map("is_active")
-  createdBy  String?   @map("created_by")
-  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  playlist   Playlist  @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  playlistId String           @map("playlist_id") @db.Uuid
+  startAt    DateTime         @map("start_at") @db.Timestamptz
+  endAt      DateTime?        @map("end_at") @db.Timestamptz
+  priority   Int              @default(0)
+  isActive   Boolean          @default(true) @map("is_active")
+  targetAll  Boolean          @default(true) @map("target_all")
+  createdBy  String?          @map("created_by")
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  playlist   Playlist         @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  targets    ScheduleTarget[]
 
   @@index([isActive, startAt, endAt])
   @@map("schedule")
 }
 
+model ClientGroup {
+  id                String              @id @default(uuid()) @db.Uuid
+  name              String              @unique
+  priority          Int                 @default(0)
+  defaultPlaylistId String?             @map("default_playlist_id") @db.Uuid
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  defaultPlaylist   Playlist?           @relation("GroupDefault", fields: [defaultPlaylistId], references: [id], onDelete: SetNull)
+  members           ClientGroupMember[]
+  scheduleTargets   ScheduleTarget[]
+
+  @@map("client_group")
+}
+
+model ClientGroupMember {
+  clientId String      @map("client_id") @db.Uuid
+  groupId  String      @map("group_id") @db.Uuid
+  client   Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  group    ClientGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([clientId, groupId])
+  @@index([groupId])
+  @@map("client_group_member")
+}
+
+model ScheduleTarget {
+  scheduleId String      @map("schedule_id") @db.Uuid
+  groupId    String      @map("group_id") @db.Uuid
+  schedule   Schedule    @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  group      ClientGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([scheduleId, groupId])
+  @@index([groupId])
+  @@map("schedule_target")
+}
+
 model Client {
-  id                String       @id @default(uuid()) @db.Uuid
-  deviceFingerprint String       @unique @map("device_fingerprint")
-  deviceName        String?      @map("device_name")
-  appVersion        String?      @map("app_version")
-  pairingCode       String?      @unique @map("pairing_code") @db.Char(6)
-  status            ClientStatus @default(PENDING)
-  tokenHash         String?      @unique @map("token_hash")
-  pairingExpiresAt  DateTime?    @map("pairing_expires_at") @db.Timestamptz
-  approvedAt        DateTime?    @map("approved_at") @db.Timestamptz
-  approvedBy        String?      @map("approved_by")
-  lastSeenAt        DateTime?    @map("last_seen_at") @db.Timestamptz
-  lastSyncAt        DateTime?    @map("last_sync_at") @db.Timestamptz
-  lastManifestHash  String?      @map("last_manifest_hash")
+  id                String              @id @default(uuid()) @db.Uuid
+  deviceFingerprint String              @unique @map("device_fingerprint")
+  deviceName        String?             @map("device_name")
+  appVersion        String?             @map("app_version")
+  pairingCode       String?             @unique @map("pairing_code") @db.Char(6)
+  status            ClientStatus        @default(PENDING)
+  tokenHash         String?             @unique @map("token_hash")
+  pairingExpiresAt  DateTime?           @map("pairing_expires_at") @db.Timestamptz
+  approvedAt        DateTime?           @map("approved_at") @db.Timestamptz
+  approvedBy        String?             @map("approved_by")
+  lastSeenAt        DateTime?           @map("last_seen_at") @db.Timestamptz
+  lastSyncAt        DateTime?           @map("last_sync_at") @db.Timestamptz
+  lastManifestHash  String?             @map("last_manifest_hash")
+  groups            ClientGroupMember[]
 
   @@index([status])
   @@index([lastSeenAt])

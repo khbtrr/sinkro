@@ -40,8 +40,24 @@ erDiagram
         DateTime end_at
         Int priority
         Boolean is_active
+        Boolean target_all
         String created_by
         DateTime created_at
+    }
+    CLIENT_GROUP {
+        String id PK
+        String name UK
+        Int priority
+        String default_playlist_id FK
+        DateTime created_at
+    }
+    CLIENT_GROUP_MEMBER {
+        String client_id PK,FK
+        String group_id PK,FK
+    }
+    SCHEDULE_TARGET {
+        String schedule_id PK,FK
+        String group_id PK,FK
     }
     CLIENT {
         String id PK
@@ -71,6 +87,11 @@ erDiagram
     PLAYLIST ||--o{ PLAYLIST_ITEM : "berisi"
     MEDIA ||--o{ PLAYLIST_ITEM : "dipakai"
     PLAYLIST ||--o{ SCHEDULE : "dijadwalkan"
+    PLAYLIST ||--o{ CLIENT_GROUP : "default grup"
+    CLIENT ||--o{ CLIENT_GROUP_MEMBER : "anggota"
+    CLIENT_GROUP ||--o{ CLIENT_GROUP_MEMBER : "memuat"
+    SCHEDULE ||--o{ SCHEDULE_TARGET : "menarget"
+    CLIENT_GROUP ||--o{ SCHEDULE_TARGET : "ditarget"
 ```
 
 ## 2. Definisi Tabel
@@ -108,8 +129,8 @@ Index: `idx_media_type (type)`, `idx_media_created (created_at desc)`.
 
 `PLAYLIST_ITEM`: `id` PK, `playlist_id` FK->PLAYLIST (onDelete Cascade), `media_id` FK->MEDIA (onDelete Restrict), `position` int, `duration_sec` int. Unique: `(playlist_id, position)`.
 
-### 2.3 SCHEDULE
-Penjadwalan tayang (DEC-003, DEC-015). `end_at` nullable = tayang terus sampai dihentikan atau dinonaktifkan. Resolusi saat beberapa jadwal aktif overlap: `priority DESC`, lalu `start_at DESC`, lalu `created_at DESC`.
+### 2.3 SCHEDULE & SCHEDULE_TARGET
+Penjadwalan tayang (DEC-003, DEC-015, DEC-021, DEC-022). `end_at` nullable = tayang terus sampai dihentikan atau dinonaktifkan. `target_all = true` menarget seluruh TV; jika `false`, target ditentukan melalui tabel penghubung `SCHEDULE_TARGET`. Resolusi saat beberapa jadwal yang berlaku untuk TV aktif bersamaan: `priority DESC`, lalu target grup (`target_all = false`) mengalahkan global (`target_all = true`), lalu `start_at DESC`, lalu `created_at DESC`.
 
 | Kolom | Tipe | Constraint | Keterangan |
 |:---|:---|:---|:---|
@@ -120,10 +141,12 @@ Penjadwalan tayang (DEC-003, DEC-015). `end_at` nullable = tayang terus sampai d
 | end_at | timestamptz | NULL | Waktu selesai tayang (UTC, opsional) |
 | priority | int | NOT NULL, default 0 | Bobot prioritas jadwal |
 | is_active | boolean | NOT NULL, default true | Status aktif/nonaktif |
+| target_all | boolean | NOT NULL, default true | `true` = Semua TV, `false` = Grup tertentu |
 | created_by | text | NULL | Clerk User ID pembuat |
 | created_at | timestamptz | NOT NULL, default now | Waktu dibuat |
 
 Index: `idx_schedule_window (is_active, start_at, end_at)`.
+`SCHEDULE_TARGET`: composite PK `(schedule_id, group_id)`, FK ke `SCHEDULE` dan `CLIENT_GROUP` (`onDelete: Cascade`), index `(group_id)`.
 
 ### 2.4 CLIENT
 Pairing via kode 6 digit (DEC-004, DEC-009, DEC-011). `status`: `PENDING` -> `APPROVED` -> `REVOKED`. `token_hash` diisi saat disetujui; `pairing_expires_at` berlaku 10 menit. `last_seen_at` digunakan untuk menghitung ambang ONLINE/OFFLINE (180 detik, DEC-010).
@@ -161,6 +184,19 @@ Mencatat aksi kritikal sistem, operasional admin/operator, dan kegagalan sync cl
 | created_at | timestamptz | NOT NULL, default now | Waktu kejadian |
 
 Index: `idx_audit_created (created_at desc)`, `idx_audit_action (action)`.
+
+### 2.6 CLIENT_GROUP & CLIENT_GROUP_MEMBER (Rilis 2.0)
+Pengelompokan perangkat TV secara many-to-many untuk penargetan jadwal dan playlist default per lokasi/fungsi (DEC-021, DEC-023).
+
+| Kolom | Tipe | Constraint | Keterangan |
+|:---|:---|:---|:---|
+| id | uuid | PK | Identifier unik grup |
+| name | text | UNIQUE, NOT NULL | Nama grup lokasi/fungsi |
+| priority | int | NOT NULL, default 0 | Bobot pemilihan default playlist grup saat TV masuk beberapa grup |
+| default_playlist_id | uuid | FK->PLAYLIST, NULL | Playlist fallback grup (`onDelete: SetNull`) |
+| created_at | timestamptz | NOT NULL, default now | Waktu grup dibuat |
+
+`CLIENT_GROUP_MEMBER`: composite PK `(client_id, group_id)`, FK ke `CLIENT` dan `CLIENT_GROUP` (`onDelete: Cascade`), index `(group_id)`.
 
 ---
 
@@ -202,6 +238,7 @@ model Media {
   filename    String
   mimeType    String         @map("mime_type")
   sizeBytes   Int            @map("size_bytes")
+  durationSec Int?           @map("duration_sec")
   sha256      String         @unique
   storagePath String         @map("storage_path")
   bundlePath  String?        @map("bundle_path")
@@ -216,13 +253,14 @@ model Media {
 }
 
 model Playlist {
-  id        String         @id @default(uuid()) @db.Uuid
-  name      String
-  version   Int            @default(1)
-  isDefault Boolean        @default(false) @map("is_default")
-  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz
-  items     PlaylistItem[]
-  schedules Schedule[]
+  id            String         @id @default(uuid()) @db.Uuid
+  name          String
+  version       Int            @default(1)
+  isDefault     Boolean        @default(false) @map("is_default")
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  items         PlaylistItem[]
+  schedules     Schedule[]
+  groupDefaults ClientGroup[]  @relation("GroupDefault")
 
   @@map("playlist")
 }
@@ -241,35 +279,73 @@ model PlaylistItem {
 }
 
 model Schedule {
-  id        String    @id @default(uuid()) @db.Uuid
-  name      String
-  playlistId String   @map("playlist_id") @db.Uuid
-  startAt   DateTime  @map("start_at") @db.Timestamptz
-  endAt     DateTime? @map("end_at") @db.Timestamptz
-  priority  Int       @default(0)
-  isActive  Boolean   @default(true) @map("is_active")
-  createdBy String?   @map("created_by")
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  playlist  Playlist  @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  id         String           @id @default(uuid()) @db.Uuid
+  name       String
+  playlistId String           @map("playlist_id") @db.Uuid
+  startAt    DateTime         @map("start_at") @db.Timestamptz
+  endAt      DateTime?        @map("end_at") @db.Timestamptz
+  priority   Int              @default(0)
+  isActive   Boolean          @default(true) @map("is_active")
+  targetAll  Boolean          @default(true) @map("target_all")
+  createdBy  String?          @map("created_by")
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  playlist   Playlist         @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  targets    ScheduleTarget[]
 
   @@index([isActive, startAt, endAt])
   @@map("schedule")
 }
 
+model ClientGroup {
+  id                String              @id @default(uuid()) @db.Uuid
+  name              String              @unique
+  priority          Int                 @default(0)
+  defaultPlaylistId String?             @map("default_playlist_id") @db.Uuid
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  defaultPlaylist   Playlist?           @relation("GroupDefault", fields: [defaultPlaylistId], references: [id], onDelete: SetNull)
+  members           ClientGroupMember[]
+  scheduleTargets   ScheduleTarget[]
+
+  @@map("client_group")
+}
+
+model ClientGroupMember {
+  clientId String      @map("client_id") @db.Uuid
+  groupId  String      @map("group_id") @db.Uuid
+  client   Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  group    ClientGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([clientId, groupId])
+  @@index([groupId])
+  @@map("client_group_member")
+}
+
+model ScheduleTarget {
+  scheduleId String      @map("schedule_id") @db.Uuid
+  groupId    String      @map("group_id") @db.Uuid
+  schedule   Schedule    @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  group      ClientGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([scheduleId, groupId])
+  @@index([groupId])
+  @@map("schedule_target")
+}
+
 model Client {
-  id                String       @id @default(uuid()) @db.Uuid
-  deviceFingerprint String       @unique @map("device_fingerprint")
-  deviceName        String?      @map("device_name")
-  appVersion        String?      @map("app_version")
-  pairingCode       String?      @unique @map("pairing_code") @db.Char(6)
-  status            ClientStatus @default(PENDING)
-  tokenHash         String?      @unique @map("token_hash")
-  pairingExpiresAt  DateTime?    @map("pairing_expires_at") @db.Timestamptz
-  approvedAt        DateTime?    @map("approved_at") @db.Timestamptz
-  approvedBy        String?      @map("approved_by")
-  lastSeenAt        DateTime?    @map("last_seen_at") @db.Timestamptz
-  lastSyncAt        DateTime?    @map("last_sync_at") @db.Timestamptz
-  lastManifestHash  String?      @map("last_manifest_hash")
+  id                String              @id @default(uuid()) @db.Uuid
+  deviceFingerprint String              @unique @map("device_fingerprint")
+  deviceName        String?             @map("device_name")
+  appVersion        String?             @map("app_version")
+  pairingCode       String?             @unique @map("pairing_code") @db.Char(6)
+  status            ClientStatus        @default(PENDING)
+  tokenHash         String?             @unique @map("token_hash")
+  pairingExpiresAt  DateTime?           @map("pairing_expires_at") @db.Timestamptz
+  approvedAt        DateTime?           @map("approved_at") @db.Timestamptz
+  approvedBy        String?             @map("approved_by")
+  lastSeenAt        DateTime?           @map("last_seen_at") @db.Timestamptz
+  lastSyncAt        DateTime?           @map("last_sync_at") @db.Timestamptz
+  lastManifestHash  String?             @map("last_manifest_hash")
+  groups            ClientGroupMember[]
 
   @@index([status])
   @@index([lastSeenAt])

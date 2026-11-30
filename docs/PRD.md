@@ -39,6 +39,17 @@ Admin-Facing
 - FR-09: Admin dapat unpair/revoke client; client kehilangan token dan kembali ke PENDING (DEC-009).
 - FR-10: Audit log mencatat upload, perubahan jadwal, pairing, dan sync gagal selama 180 hari (DEC-018).
 
+V2 Expansion Requirements (Rilis Bertahap 2.0 s/d 2.3)
+- FR-11 (2.0): Admin mengelola Grup TV (`priority`, default playlist grup opsional, dan keanggotaan many-to-many client TV, DEC-021, DEC-023).
+- FR-12 (2.0): Operator/Admin menargetkan Schedule ke satu atau beberapa Grup TV atau ke seluruh TV (`target_all`), dengan resolusi overlap `priority DESC` > grup spesifik > global > `start_at DESC` > `created_at DESC` (DEC-021, DEC-022).
+- FR-13 (2.0): Endpoint `/api/v2/client/manifest` mengirimkan timeline slot lookahead (48 jam), kamus playlist untuk prefetch media, `server_time` untuk sinkronisasi offset jam lokal player, dan `min_player_version`; `/api/v1/client/manifest` dipertahankan sebagai adapter kompatibilitas (DEC-025, DEC-033).
+- FR-14 (2.0): Player TV memantau `min_player_version` dan melakukan reload mandiri di batas pergantian item ketika versinya tertinggal; dashboard menampilkan versi player dan indikator `PERLU UPDATE` (DEC-034).
+- FR-15 (2.1): Jadwal mendukung pola berulang mingguan (hari Sen s/d Min, jam mulai dan selesai WIB, rentang tanggal berlaku opsional, DEC-024).
+- FR-16 (2.1): Dashboard menyediakan visualisasi timeline mingguan per grup dan simulator preview tayangan per TV pada waktu tertentu (DEC-032).
+- FR-17 (2.2): Admin mengelola akun dan role pengguna via Clerk API serta membatasi scope grup Operator; playlist memiliki grup pemilik dengan fitur duplikat lintas grup (DEC-027, DEC-028, DEC-029).
+- FR-18 (2.3): Admin dan Operator dapat menyiarkan Siaran Darurat (override fullscreen atau running text) ke grup atau seluruh TV melalui polling cepat 5 s/d 10 detik (DEC-026).
+- FR-19 (2.3): Player melaporkan item dan slot yang sedang tayang pada heartbeat; sistem mengirim alert ke Telegram Bot dan badge dashboard bila TV offline melebihi ambang waktu (DEC-030, DEC-031).
+
 ## 5. Non-Functional Requirements
 
 | Aspek | Target |
@@ -88,9 +99,17 @@ Admin-Facing
 - Interval polling 60 detik (dapat diubah via env), kode pairing berlaku 10 menit (DEC-010, DEC-011).
 - Perangkat TV menjalankan browser Chromium modern dalam mode kiosk (DEC-008).
 
-## 10. Out of Scope (MVP)
+## 10. Out of Scope
 - Multi-tenant / SaaS publik.
-- Push sync realtime (WebSocket), menggunakan pull polling sesuai DEC-001.
+- Push sync realtime berbasis WebSocket/SSE (tetap menggunakan arsitektur pull polling, termasuk polling ringan untuk Siaran Darurat sesuai DEC-001 dan DEC-026).
 - Cloud object storage / CDN eksternal.
 - Mobile application native.
 - Analytics penonton atau eye-tracking kamera.
+
+## 11. Roadmap V2
+
+Pengembangan V2 berfokus pada skala multi-lokasi/grup di dalam satu jaringan LAN gedung dengan tahapan rilis:
+1. **Rilis 2.0 (Fondasi Grup & Manifest v2)**: Grup TV many-to-many, default playlist per grup, penargetan jadwal per grup/global, manifest v2 berbasis timeline lookahead + sinkronisasi jam server, adapter manifest v1, perbaikan endpoint heartbeat, dan auto-update player.
+2. **Rilis 2.1 (Penjadwalan Berulang & Evaluasi Visual)**: Jadwal berulang pola mingguan, tampilan timeline mingguan read-only per grup, serta simulasi preview tayangan per TV.
+3. **Rilis 2.2 (Tata Kelola Akses & Kepemilikan)**: Manajemen pengguna/role di dashboard via Clerk API, pembatasan scope grup Operator, dan kepemilikan playlist berbasis grup beserta aksi duplikat.
+4. **Rilis 2.3 (Operasional Darurat & Monitoring Aktif)**: Siaran Darurat override, pelaporan item sedang tayang via heartbeat, dan notifikasi Telegram Bot untuk TV offline.

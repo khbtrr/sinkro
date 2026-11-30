@@ -1,7 +1,15 @@
 import "./style.css";
+import {
+  isPlayerOutdated,
+  selectCurrentSlot,
+  type ManifestV2PlaylistEntry,
+  type ManifestV2ResponseData,
+  type TimelineSlot,
+} from "@sinkro/shared";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
 const CACHE_NAME = "sinkro-media-v1";
+const RELOAD_GUARD_MS = 10 * 60 * 1000;
 
 export interface ClientManifestItem {
   media_id: string;
@@ -15,18 +23,18 @@ export interface ClientManifestItem {
   text_content?: string | null;
 }
 
-export interface ManifestData {
-  unchanged: boolean;
-  manifest_version: string;
-  poll_interval_seconds: number;
-  schedule_id?: string;
-  playlist_id?: string;
-  playlist_name?: string;
-  items?: ClientManifestItem[];
+interface StoredManifestV2 {
+  slots: TimelineSlot[];
+  playlists: Record<string, ManifestV2PlaylistEntry>;
+}
+
+interface ReloadGuardState {
+  min: string;
+  at: number;
 }
 
 /**
- * Utilitas untuk menghitung hash SHA-256 dari ArrayBuffer (Web Crypto API).
+ * Menghitung hash SHA-256 hex dari ArrayBuffer menggunakan Web Crypto API.
  */
 async function computeSha256Hex(buffer: ArrayBuffer): Promise<string> {
   const hashBuf = await crypto.subtle.digest("SHA-256", buffer);
@@ -47,14 +55,24 @@ class SinkroPlayer {
   private countdownTimer: number | null = null;
   private heartbeatTimer: number | null = null;
   private pollTimer: number | null = null;
+  private slotTimer: number | null = null;
   private playbackTimer: number | null = null;
   private clockTimer: number | null = null;
 
-  // State Manifest & Playback
+  // State Manifest v2, Clock Sync, & Playback
   private lastManifestHash: string | null = null;
+  private clockOffsetMs: number = 0;
+  private slots: TimelineSlot[] = [];
+  private playlists: Record<string, ManifestV2PlaylistEntry> = {};
+  private currentSlotKey: string | null = null;
+  private currentPlaylistVersion: number = 0;
+  private pendingItemsUpdate: { items: ClientManifestItem[]; version: number } | null = null;
+  private pendingReloadMinVersion: string | null = null;
+
   private activeItems: ClientManifestItem[] = [];
   private currentItemIndex: number = 0;
   private isPlaying: boolean = false;
+  private activeObjectUrl: string | null = null;
 
   // Double buffering elements
   private layerA: HTMLElement | null = null;
@@ -67,20 +85,45 @@ class SinkroPlayer {
     this.fingerprint = this.getOrCreateFingerprint();
     this.token = localStorage.getItem("sinkro_device_token");
     this.clientId = localStorage.getItem("sinkro_client_id");
-    this.lastManifestHash = localStorage.getItem("sinkro_last_manifest_hash");
 
-    // Muat cache manifest terakhir dari localStorage jika offline
-    const cachedItems = localStorage.getItem("sinkro_cached_items");
-    if (cachedItems) {
+    // Bersihkan state manifest V1 satu kali saat migrasi ke Player 2.0
+    localStorage.removeItem("sinkro_last_manifest_hash");
+    localStorage.removeItem("sinkro_cached_items");
+
+    this.lastManifestHash = localStorage.getItem("sinkro_manifest_v2_hash");
+
+    const savedOffset = localStorage.getItem("sinkro_clock_offset_ms");
+    if (savedOffset) {
+      const parsed = Number(savedOffset);
+      if (Number.isFinite(parsed)) {
+        this.clockOffsetMs = parsed;
+      }
+    }
+
+    const savedManifest = localStorage.getItem("sinkro_manifest_v2");
+    if (savedManifest) {
       try {
-        this.activeItems = JSON.parse(cachedItems);
+        const parsed = JSON.parse(savedManifest) as StoredManifestV2;
+        if (Array.isArray(parsed.slots) && parsed.playlists && typeof parsed.playlists === "object") {
+          this.slots = parsed.slots;
+          this.playlists = parsed.playlists;
+        }
       } catch {
-        this.activeItems = [];
+        this.slots = [];
+        this.playlists = {};
       }
     }
   }
 
+  private syncedNow(): Date {
+    return new Date(Date.now() + this.clockOffsetMs);
+  }
+
   public async start(): Promise<void> {
+    if (navigator.storage?.persist) {
+      navigator.storage.persist().catch(() => {});
+    }
+
     if (!this.token) {
       await this.initiatePairing();
     } else {
@@ -88,13 +131,8 @@ class SinkroPlayer {
       this.startHeartbeatLoop();
       await this.pollManifest();
       this.startManifestPollLoop(60);
-
-      // Mulai playback jika ada item tersimpan
-      if (this.activeItems.length > 0) {
-        this.startPlayback();
-      } else {
-        this.renderStandbyClock();
-      }
+      this.evaluateSlotTick();
+      this.startSlotLoop();
     }
   }
 
@@ -107,9 +145,6 @@ class SinkroPlayer {
     return fp;
   }
 
-  // =========================================================================
-  // ALUR REGISTRASI & PAIRING TV (TASK-05)
-  // =========================================================================
   private async initiatePairing(): Promise<void> {
     this.clearAllTimers();
 
@@ -120,7 +155,7 @@ class SinkroPlayer {
         body: JSON.stringify({
           device_fingerprint: this.fingerprint,
           device_name: "TV Meja Piket",
-          app_version: "1.0.0",
+          app_version: __PLAYER_VERSION__,
         }),
       });
 
@@ -158,7 +193,7 @@ class SinkroPlayer {
 
       if (remaining <= 0) {
         clearInterval(this.countdownTimer!);
-        this.initiatePairing(); // Rotasi otomatis saat kedaluwarsa (DEC-011)
+        this.initiatePairing();
       }
     }, 1000);
   }
@@ -191,8 +226,6 @@ class SinkroPlayer {
 
             this.token = json.data.device_token;
             localStorage.setItem("sinkro_device_token", this.token!);
-
-            // Masuk ke mode player utama
             this.start();
           }
         }
@@ -207,7 +240,7 @@ class SinkroPlayer {
       <div class="pairing-screen">
         <div class="wordmark">SINKRO</div>
         <h1 class="pairing-title">Hubungkan TV Ini</h1>
-        <p class="pairing-subtitle">Buka Dashboard Admin Sinkro, pilih menu TV Klien, dan masukkan kode di bawah:</p>
+        <p class="pairing-subtitle">Buka Dashboard Admin Sinkro, pilih menu Pairing TV, dan masukkan kode di bawah:</p>
         
         <div class="code-box">
           <div class="pairing-code">${this.pairingCode}</div>
@@ -215,7 +248,7 @@ class SinkroPlayer {
 
         <div class="pairing-meta">
           <span>Sisa Waktu: <strong id="timer-countdown">10:00</strong></span>
-          <span>Perangkat: TV Meja Piket</span>
+          <span>Perangkat: TV Meja Piket (v${this.escapeHtml(__PLAYER_VERSION__)})</span>
         </div>
       </div>
     `;
@@ -231,9 +264,6 @@ class SinkroPlayer {
     `;
   }
 
-  // =========================================================================
-  // HEARTBEAT & REVOCATION HANDLING (TASK-05, DEC-010)
-  // =========================================================================
   private startHeartbeatLoop(): void {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
 
@@ -243,12 +273,13 @@ class SinkroPlayer {
       try {
         const res = await fetch(`${API_BASE}/api/v1/client/heartbeat`, {
           method: "POST",
-          headers: { "X-Client-Token": this.token },
+          headers: {
+            "X-Client-Token": this.token,
+            "X-Player-Version": __PLAYER_VERSION__,
+          },
         });
 
         if (res.status === 401) {
-          // Token telah dicabut oleh Administrator (REVOKED)
-          console.warn("Perangkat telah dicabut izinnya oleh Administrator.");
           this.handleRevoked();
           return;
         }
@@ -267,17 +298,19 @@ class SinkroPlayer {
     this.token = null;
     this.clientId = null;
     this.lastManifestHash = null;
+    this.slots = [];
+    this.playlists = {};
+    this.currentSlotKey = null;
+
     localStorage.removeItem("sinkro_device_token");
     localStorage.removeItem("sinkro_client_id");
-    localStorage.removeItem("sinkro_last_manifest_hash");
+    localStorage.removeItem("sinkro_manifest_v2_hash");
+    localStorage.removeItem("sinkro_manifest_v2");
 
     this.renderErrorScreen("Akses TV ini telah dicabut oleh Administrator. Menyiapkan registrasi ulang...");
     setTimeout(() => this.initiatePairing(), 5000);
   }
 
-  // =========================================================================
-  // MANIFEST POLLING & CACHE SYNC (TASK-06, DEC-016)
-  // =========================================================================
   private startManifestPollLoop(intervalSeconds: number): void {
     if (this.pollTimer) clearInterval(this.pollTimer);
 
@@ -286,18 +319,120 @@ class SinkroPlayer {
     }, intervalSeconds * 1000);
   }
 
+  private startSlotLoop(): void {
+    if (this.slotTimer) clearInterval(this.slotTimer);
+
+    this.slotTimer = window.setInterval(() => {
+      this.evaluateSlotTick();
+    }, 1000);
+  }
+
+  private buildSlotKey(slot: TimelineSlot | null): string {
+    if (!slot || slot.source === "STANDBY" || !slot.playlist_id) {
+      return "STANDBY";
+    }
+    return `${slot.source}:${slot.schedule_id || ""}:${slot.playlist_id}`;
+  }
+
+  private evaluateSlotTick(): void {
+    const slot = selectCurrentSlot(this.slots, this.syncedNow());
+    const nextKey = this.buildSlotKey(slot);
+
+    if (nextKey === this.currentSlotKey) {
+      return;
+    }
+
+    this.currentSlotKey = nextKey;
+    this.pendingItemsUpdate = null;
+
+    if (nextKey === "STANDBY" || !slot?.playlist_id) {
+      this.activeItems = [];
+      this.currentPlaylistVersion = 0;
+      this.stopPlayback();
+      this.renderStandbyClock();
+      return;
+    }
+
+    const pl = this.playlists[slot.playlist_id];
+    const items = (pl?.items || []) as ClientManifestItem[];
+    this.currentPlaylistVersion = pl?.version || 0;
+
+    if (items.length === 0) {
+      this.activeItems = [];
+      this.stopPlayback();
+      this.renderStandbyClock();
+      return;
+    }
+
+    // Hard cut ke playlist dari slot baru mulai dari indeks 0
+    this.activeItems = items;
+    this.currentItemIndex = 0;
+    this.startPlayback();
+  }
+
+  private updateClockOffset(serverTimeIso: string, t0: number, t1: number): void {
+    const serverMs = Date.parse(serverTimeIso);
+    if (!Number.isNaN(serverMs)) {
+      const midpoint = (t0 + t1) / 2;
+      this.clockOffsetMs = Math.round(serverMs - midpoint);
+      localStorage.setItem("sinkro_clock_offset_ms", String(this.clockOffsetMs));
+    }
+  }
+
+  private checkAutoUpdate(minPlayerVersion: string | null): void {
+    if (!isPlayerOutdated(__PLAYER_VERSION__, minPlayerVersion)) {
+      this.pendingReloadMinVersion = null;
+      return;
+    }
+
+    const rawGuard = localStorage.getItem("sinkro_reload_guard");
+    if (rawGuard) {
+      try {
+        const guard = JSON.parse(rawGuard) as ReloadGuardState;
+        if (guard.min === minPlayerVersion && Date.now() - guard.at < RELOAD_GUARD_MS) {
+          this.pendingReloadMinVersion = null;
+          return;
+        }
+      } catch {
+        // Abaikan guard yang rusak
+      }
+    }
+
+    this.pendingReloadMinVersion = minPlayerVersion;
+
+    // Jika sedang tidak memutar item (misal layar standby), reload langsung tanpa mengganggu tayangan
+    if (!this.isPlaying) {
+      this.triggerSafeReload();
+    }
+  }
+
+  private triggerSafeReload(): void {
+    if (!this.pendingReloadMinVersion) return;
+    const guard: ReloadGuardState = {
+      min: this.pendingReloadMinVersion,
+      at: Date.now(),
+    };
+    localStorage.setItem("sinkro_reload_guard", JSON.stringify(guard));
+    window.location.reload();
+  }
+
   private async pollManifest(): Promise<void> {
     if (!this.token) return;
 
     try {
-      const url = new URL(`${API_BASE}/api/v1/client/manifest`, window.location.origin);
+      const url = new URL(`${API_BASE}/api/v2/client/manifest`, window.location.origin);
       if (this.lastManifestHash) {
         url.searchParams.set("since", this.lastManifestHash);
       }
 
+      const t0 = Date.now();
       const res = await fetch(url.toString(), {
-        headers: { "X-Client-Token": this.token },
+        headers: {
+          "X-Client-Token": this.token,
+          "X-Player-Version": __PLAYER_VERSION__,
+        },
       });
+      const t1 = Date.now();
 
       if (res.status === 401) {
         this.handleRevoked();
@@ -305,78 +440,116 @@ class SinkroPlayer {
       }
 
       if (!res.ok) {
-        throw new Error(`Manifest fetch gagal dengan status ${res.status}`);
+        throw new Error(`Manifest v2 fetch gagal dengan status ${res.status}`);
       }
 
-      const json: { data: ManifestData } = await res.json();
+      const json: { data: ManifestV2ResponseData } = await res.json();
       this.setOfflineState(false);
 
-      if (json.data.unchanged) {
-        // Konten tidak berubah, tidak ada pekerjaan download
-        return;
+      if (json.data.server_time) {
+        this.updateClockOffset(json.data.server_time, t0, t1);
       }
 
-      // Manifest berubah atau baru!
-      this.lastManifestHash = json.data.manifest_version;
-      localStorage.setItem("sinkro_last_manifest_hash", this.lastManifestHash);
-
-      const items = json.data.items || [];
-      await this.syncMediaCache(items);
-
-      this.activeItems = items;
-      localStorage.setItem("sinkro_cached_items", JSON.stringify(items));
-
-      // Sesuaikan interval polling jika server mengubahnya
       if (json.data.poll_interval_seconds) {
         this.startManifestPollLoop(json.data.poll_interval_seconds);
       }
 
-      // Refresh playback loop dengan playlist baru
-      this.currentItemIndex = 0;
-      if (this.activeItems.length > 0) {
-        this.startPlayback();
-      } else {
-        this.stopPlayback();
-        this.renderStandbyClock();
+      this.checkAutoUpdate(json.data.min_player_version);
+
+      if (json.data.unchanged) {
+        return;
+      }
+
+      const nextSlots = json.data.slots || [];
+      const nextPlaylists = json.data.playlists || {};
+
+      // Prefetch seluruh berkas media unik di jendela waktu manifest
+      const allWindowItems = this.collectUniqueWindowItems(nextPlaylists);
+      await this.syncMediaCache(allWindowItems);
+
+      this.slots = nextSlots;
+      this.playlists = nextPlaylists;
+      this.lastManifestHash = json.data.manifest_version;
+
+      localStorage.setItem("sinkro_manifest_v2_hash", this.lastManifestHash);
+      localStorage.setItem(
+        "sinkro_manifest_v2",
+        JSON.stringify({ slots: this.slots, playlists: this.playlists } satisfies StoredManifestV2)
+      );
+
+      // Cek apakah slot aktif berubah atau versi playlist pada slot yang sama diperbarui
+      const currentSlot = selectCurrentSlot(this.slots, this.syncedNow());
+      const nextKey = this.buildSlotKey(currentSlot);
+
+      if (nextKey !== this.currentSlotKey) {
+        this.evaluateSlotTick();
+      } else if (nextKey !== "STANDBY" && currentSlot?.playlist_id) {
+        const updatedPl = this.playlists[currentSlot.playlist_id];
+        if (updatedPl && updatedPl.version !== this.currentPlaylistVersion) {
+          const updatedItems = (updatedPl.items || []) as ClientManifestItem[];
+          if (updatedItems.length === 0) {
+            this.activeItems = [];
+            this.currentPlaylistVersion = updatedPl.version;
+            this.stopPlayback();
+            this.renderStandbyClock();
+          } else if (!this.isPlaying) {
+            this.activeItems = updatedItems;
+            this.currentPlaylistVersion = updatedPl.version;
+            this.currentItemIndex = 0;
+            this.startPlayback();
+          } else {
+            // Terapkan susunan baru pada batas pergantian item berikutnya
+            this.pendingItemsUpdate = {
+              items: updatedItems,
+              version: updatedPl.version,
+            };
+          }
+        }
       }
     } catch (err) {
-      console.warn("Gagal polling manifest, fallback ke cache offline:", err);
+      console.warn("Gagal polling manifest v2, melanjutkan evaluasi dari cache lokal:", err);
       this.setOfflineState(true);
     }
   }
 
-  /**
-   * Mengunduh berkas biner media yang belum ada di Cache Storage dan memverifikasi integritas SHA-256.
-   */
+  private collectUniqueWindowItems(
+    playlistsMap: Record<string, ManifestV2PlaylistEntry>
+  ): ClientManifestItem[] {
+    const byMediaId = new Map<string, ClientManifestItem>();
+    for (const pl of Object.values(playlistsMap)) {
+      for (const item of pl.items) {
+        if (!byMediaId.has(item.media_id)) {
+          byMediaId.set(item.media_id, item as ClientManifestItem);
+        }
+      }
+    }
+    return Array.from(byMediaId.values());
+  }
+
   private async syncMediaCache(items: ClientManifestItem[]): Promise<void> {
     if (!("caches" in window)) {
-      console.warn("Browser tidak mendukung Cache API. Berkas akan dimuat langsung dari jaringan.");
       return;
     }
 
     const cache = await caches.open(CACHE_NAME);
-    const activeMediaIds = new Set<string>();
 
     for (const item of items) {
-      activeMediaIds.add(item.media_id);
-
-      // Media tipe TEXT tidak memerlukan unduhan file biner
       if (item.type === "TEXT") continue;
 
       const cacheKey = new Request(item.download_url);
       const existing = await cache.match(cacheKey);
-
       if (!existing) {
         await this.downloadWithRetry(item, cache, cacheKey);
       }
     }
 
-    // Garbage Collection: Hapus berkas lama yang sudah tidak aktif
+    // Hapus berkas di luar jendela manifest aktif
     try {
+      const activePaths = new Set(items.map((it) => it.download_url));
       const cachedRequests = await cache.keys();
       for (const req of cachedRequests) {
-        const isStillUsed = items.some((it) => it.download_url === new URL(req.url).pathname);
-        if (!isStillUsed) {
+        const pathname = new URL(req.url).pathname;
+        if (!activePaths.has(pathname)) {
           await cache.delete(req);
         }
       }
@@ -385,9 +558,6 @@ class SinkroPlayer {
     }
   }
 
-  /**
-   * Unduh dengan retry berjenjang (5s, 15s, 60s) dan verifikasi hash sha256 (DEC-016).
-   */
   private async downloadWithRetry(
     item: ClientManifestItem,
     cache: Cache,
@@ -410,21 +580,21 @@ class SinkroPlayer {
         const calculatedSha256 = await computeSha256Hex(buffer);
 
         if (calculatedSha256.toLowerCase() !== item.sha256.toLowerCase()) {
-          throw new Error(`Integritas SHA-256 gagal: diharapkan ${item.sha256}, diterima ${calculatedSha256}`);
+          throw new Error(
+            `Integritas SHA-256 gagal: diharapkan ${item.sha256}, diterima ${calculatedSha256}`
+          );
         }
 
-        // Simpan ke Cache API
         const responseToCache = new Response(buffer, {
           headers: res.headers,
         });
         await cache.put(cacheKey, responseToCache);
-        return; // Sukses!
+        return;
       } catch (err: any) {
         attempt++;
         console.error(`Percobaan ke-${attempt} unduh media ${item.title} gagal:`, err.message);
 
         if (attempt >= 3) {
-          // Lapor kegagalan ke server CMS
           await this.reportSyncFailure(item.media_id, err.message, attempt);
           break;
         }
@@ -449,13 +619,10 @@ class SinkroPlayer {
         }),
       });
     } catch {
-      // Abaikan kegagalan lapor jika jaringan mati total
+      // Abaikan jika jaringan mati total
     }
   }
 
-  // =========================================================================
-  // PLAYBACK ENGINE DENGAN DOUBLE BUFFERING (SEAMLESS)
-  // =========================================================================
   private initPlayerDOM(): void {
     this.appEl.innerHTML = `
       <div class="player-viewport">
@@ -484,6 +651,10 @@ class SinkroPlayer {
       clearInterval(this.clockTimer);
       this.clockTimer = null;
     }
+    if (this.playbackTimer) {
+      clearTimeout(this.playbackTimer);
+      this.playbackTimer = null;
+    }
     this.isPlaying = true;
     this.playNextItem();
   }
@@ -497,6 +668,18 @@ class SinkroPlayer {
   }
 
   private async playNextItem(): Promise<void> {
+    if (this.pendingReloadMinVersion) {
+      this.triggerSafeReload();
+      return;
+    }
+
+    if (this.pendingItemsUpdate) {
+      this.activeItems = this.pendingItemsUpdate.items;
+      this.currentPlaylistVersion = this.pendingItemsUpdate.version;
+      this.pendingItemsUpdate = null;
+      this.currentItemIndex = 0;
+    }
+
     if (!this.isPlaying || this.activeItems.length === 0) return;
 
     if (this.currentItemIndex >= this.activeItems.length) {
@@ -506,16 +689,15 @@ class SinkroPlayer {
     const item = this.activeItems[this.currentItemIndex];
     const incomingLayer = this.activeLayerName === "A" ? this.layerB! : this.layerA!;
     const outgoingLayer = this.activeLayerName === "A" ? this.layerA! : this.layerB!;
+    const previousObjectUrl = this.activeObjectUrl;
 
     try {
       await this.renderItemToLayer(item, incomingLayer);
 
-      // Swap visibility layer (Double-buffer)
       incomingLayer.classList.add("active");
       outgoingLayer.classList.remove("active");
       this.activeLayerName = this.activeLayerName === "A" ? "B" : "A";
 
-      // Bersihkan media di layer lama setelah transisi selesai
       setTimeout(() => {
         const oldVideos = outgoingLayer.querySelectorAll("video");
         oldVideos.forEach((v) => {
@@ -525,9 +707,11 @@ class SinkroPlayer {
           v.load();
         });
         outgoingLayer.innerHTML = "";
+        if (previousObjectUrl && previousObjectUrl !== this.activeObjectUrl) {
+          URL.revokeObjectURL(previousObjectUrl);
+        }
       }, 300);
 
-      // Jadwalkan item berikutnya
       const durationMs = Math.max(3, item.duration_seconds) * 1000;
       this.currentItemIndex++;
 
@@ -537,7 +721,6 @@ class SinkroPlayer {
       }, durationMs);
     } catch (err) {
       console.error("Gagal merender item siaran:", err);
-      // Lewati ke item berikutnya jika item ini gagal render
       this.currentItemIndex++;
       setTimeout(() => this.playNextItem(), 2000);
     }
@@ -572,6 +755,7 @@ class SinkroPlayer {
       container.appendChild(video);
       video.play().catch((err) => console.warn("Autoplay video dicegah:", err));
     } else if (item.type === "TEXT") {
+      this.activeObjectUrl = null;
       const div = document.createElement("div");
       div.className = "media-text";
       div.innerHTML = `
@@ -581,9 +765,9 @@ class SinkroPlayer {
       `;
       container.appendChild(div);
     } else if (item.type === "HTML") {
+      this.activeObjectUrl = null;
       const iframe = document.createElement("iframe");
       iframe.className = "media-iframe";
-      // sandbox allow-scripts tanpa allow-same-origin untuk keamanan (DEC-009)
       iframe.setAttribute("sandbox", "allow-scripts");
       iframe.src = item.download_url;
       container.appendChild(iframe);
@@ -597,12 +781,15 @@ class SinkroPlayer {
         const match = await cache.match(new Request(downloadUrl));
         if (match) {
           const blob = await match.blob();
-          return URL.createObjectURL(blob);
+          const objUrl = URL.createObjectURL(blob);
+          this.activeObjectUrl = objUrl;
+          return objUrl;
         }
       } catch (err) {
         console.warn("Gagal membaca blob dari Cache API, memakai URL langsung:", err);
       }
     }
+    this.activeObjectUrl = null;
     return downloadUrl;
   }
 
@@ -613,7 +800,7 @@ class SinkroPlayer {
     this.layerB!.classList.remove("active");
 
     const updateClock = () => {
-      const now = new Date();
+      const now = this.syncedNow();
       const timeStr = now.toLocaleTimeString("id-ID", {
         timeZone: "Asia/Jakarta",
         hour: "2-digit",
@@ -656,12 +843,12 @@ class SinkroPlayer {
     if (this.countdownTimer) clearInterval(this.countdownTimer);
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     if (this.pollTimer) clearInterval(this.pollTimer);
+    if (this.slotTimer) clearInterval(this.slotTimer);
     if (this.playbackTimer) clearTimeout(this.playbackTimer);
     if (this.clockTimer) clearInterval(this.clockTimer);
   }
 }
 
-// Inisialisasi Sinkro Player
 window.addEventListener("DOMContentLoaded", () => {
   const player = new SinkroPlayer();
   player.start();

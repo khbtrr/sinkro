@@ -206,6 +206,40 @@ describe("TASK-04: Jadwal Tayang Otomatis (Evaluator & CRUD)", () => {
       expect(res.body.data.is_active).toBe(false);
     });
 
+    it("POST /api/v1/admin/schedules -> 400 VALIDATION_ERROR jika target_all=false tanpa group_ids", async () => {
+      const res = await request(app)
+        .post("/api/v1/admin/schedules")
+        .set("x-test-role", "OPERATOR")
+        .send({
+          name: "Jadwal Tanpa Grup",
+          playlist_id: testPlaylistId,
+          start_at: new Date(Date.now() - 60000).toISOString(),
+          end_at: new Date(Date.now() + 3600000).toISOString(),
+          target_all: false,
+          group_ids: [],
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe("VALIDATION_ERROR");
+    });
+
+    it("POST /api/v1/admin/schedules -> 404 NOT_FOUND jika group_ids berisi grup yang tidak dikenal", async () => {
+      const res = await request(app)
+        .post("/api/v1/admin/schedules")
+        .set("x-test-role", "OPERATOR")
+        .send({
+          name: "Jadwal Grup Fiktif",
+          playlist_id: testPlaylistId,
+          start_at: new Date(Date.now() - 60000).toISOString(),
+          end_at: new Date(Date.now() + 3600000).toISOString(),
+          target_all: false,
+          group_ids: ["00000000-0000-4000-8000-000000000099"],
+        });
+
+      expect(res.status).toBe(404);
+      expect(res.body.error.code).toBe("NOT_FOUND");
+    });
+
     it("DELETE /api/v1/admin/schedules/:id -> 200 OK hapus jadwal", async () => {
       const res = await request(app)
         .delete(`/api/v1/admin/schedules/${testScheduleId}`)

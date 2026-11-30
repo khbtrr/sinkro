@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import { ConfirmModal } from "../../components/ConfirmModal";
+
+interface ScheduleTargetGroup {
+  id: string;
+  name: string;
+}
 
 interface ScheduleItem {
   id: string;
@@ -12,6 +18,8 @@ interface ScheduleItem {
   end_at: string | null;
   priority: number;
   is_active: boolean;
+  target_all: boolean;
+  targets: ScheduleTargetGroup[];
   status_label: "Sedang Tayang" | "Terjadwal" | "Selesai" | "Nonaktif";
   created_at: string;
 }
@@ -37,11 +45,19 @@ interface PlaylistOption {
   name: string;
 }
 
+interface GroupOption {
+  id: string;
+  name: string;
+  member_count: number;
+}
+
 export default function SchedulesPage() {
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [activeInfo, setActiveInfo] = useState<ActiveBroadcastInfo | null>(null);
   const [playlists, setPlaylists] = useState<PlaylistOption[]>([]);
+  const [groups, setGroups] = useState<GroupOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   // Form State
@@ -51,7 +67,11 @@ export default function SchedulesPage() {
   const [endAtLocal, setEndAtLocal] = useState("");
   const [priority, setPriority] = useState(10);
   const [isActive, setIsActive] = useState(true);
+  const [targetAll, setTargetAll] = useState(true);
+  const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
   const [confirmModal, setConfirmModal] = useState<{
     isOpen: boolean;
     title: string;
@@ -66,17 +86,21 @@ export default function SchedulesPage() {
     message: "",
     onConfirm: () => {},
   });
-  const [formError, setFormError] = useState<string | null>(null);
 
   const fetchSchedules = useCallback(async () => {
     try {
+      setError(null);
       const res = await fetch("/api/v1/admin/schedules");
-      if (res.ok) {
-        const json = await res.json();
-        setSchedules(json.data || []);
+      if (!res.ok) {
+        if (res.status === 401) {
+          throw new Error("Silakan masuk dengan akun Admin atau Operator untuk melihat jadwal tayang.");
+        }
+        throw new Error("Gagal memuat daftar jadwal tayang dari server.");
       }
-    } catch (err) {
-      console.error("Gagal memuat jadwal:", err);
+      const json = await res.json();
+      setSchedules(json.data || []);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Terjadi kesalahan saat memuat jadwal.");
     } finally {
       setLoading(false);
     }
@@ -94,26 +118,40 @@ export default function SchedulesPage() {
     }
   }, []);
 
-  const fetchPlaylists = useCallback(async () => {
+  const fetchPlaylistsAndGroups = useCallback(async () => {
     try {
-      const res = await fetch("/api/v1/admin/playlists");
-      if (res.ok) {
-        const json = await res.json();
-        setPlaylists(json.data || []);
-        if (json.data?.length > 0 && !playlistId) {
-          setPlaylistId(json.data[0].id);
+      const [plRes, grpRes] = await Promise.all([
+        fetch("/api/v1/admin/playlists"),
+        fetch("/api/v1/admin/groups"),
+      ]);
+      if (plRes.ok) {
+        const json = await plRes.json();
+        const list = json.data || [];
+        setPlaylists(list);
+        if (list.length > 0 && !playlistId) {
+          setPlaylistId(list[0].id);
         }
       }
+      if (grpRes.ok) {
+        const grpJson = await grpRes.json();
+        setGroups(grpJson.data || []);
+      }
     } catch (err) {
-      console.error("Gagal memuat opsi playlist:", err);
+      console.error("Gagal memuat opsi playlist/grup:", err);
     }
   }, [playlistId]);
 
   useEffect(() => {
     fetchSchedules();
     fetchActiveBroadcast();
-    fetchPlaylists();
-  }, [fetchSchedules, fetchActiveBroadcast, fetchPlaylists]);
+    fetchPlaylistsAndGroups();
+  }, [fetchSchedules, fetchActiveBroadcast, fetchPlaylistsAndGroups]);
+
+  const toggleGroupSelection = (groupId: string) => {
+    setSelectedGroupIds((prev) =>
+      prev.includes(groupId) ? prev.filter((id) => id !== groupId) : [...prev, groupId]
+    );
+  };
 
   const handleCreateSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -121,6 +159,11 @@ export default function SchedulesPage() {
 
     if (!name.trim() || !playlistId || !startAtLocal) {
       setFormError("Nama jadwal, playlist, dan waktu mulai wajib diisi.");
+      return;
+    }
+
+    if (!targetAll && selectedGroupIds.length === 0) {
+      setFormError("Pilih minimal satu grup TV apabila jadwal tidak ditargetkan ke Semua TV.");
       return;
     }
 
@@ -147,6 +190,8 @@ export default function SchedulesPage() {
           end_at: endDate ? endDate.toISOString() : null,
           priority: Number(priority) || 0,
           is_active: isActive,
+          target_all: targetAll,
+          group_ids: targetAll ? [] : selectedGroupIds,
         }),
       });
 
@@ -158,6 +203,8 @@ export default function SchedulesPage() {
       setName("");
       setStartAtLocal("");
       setEndAtLocal("");
+      setTargetAll(true);
+      setSelectedGroupIds([]);
       setShowCreateModal(false);
       await fetchSchedules();
       await fetchActiveBroadcast();
@@ -181,7 +228,15 @@ export default function SchedulesPage() {
       await fetchSchedules();
       await fetchActiveBroadcast();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Terjadi kesalahan");
+      setConfirmModal({
+        isOpen: true,
+        title: "Gagal Mengubah Status Jadwal",
+        message: err instanceof Error ? err.message : "Terjadi kesalahan saat mengubah status jadwal.",
+        confirmText: "Tutup",
+        alertOnly: true,
+        isDestructive: true,
+        onConfirm: () => setConfirmModal((prev) => ({ ...prev, isOpen: false })),
+      });
     }
   };
 
@@ -239,28 +294,31 @@ export default function SchedulesPage() {
         <div>
           <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Jadwal Tayang Otomatis</h1>
           <p className="text-sm text-[#5C5C5C] mt-1">
-            Atur kalender penayangan playlist pada seluruh TV piket secara terprogram (Waktu WIB).
+            Atur kalender penayangan playlist ke seluruh TV atau ke grup lokasi tertentu (Waktu WIB).
           </p>
         </div>
-        <button
-          onClick={() => setShowCreateModal(true)}
-          className="nb-button-primary px-4 py-2 text-sm"
-        >
-          + Buat Jadwal Baru
-        </button>
+        {schedules.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowCreateModal(true)}
+            className="nb-button-primary min-h-[44px] px-4 py-2 text-sm"
+          >
+            + Buat Jadwal Baru
+          </button>
+        )}
       </div>
 
-      {/* Banner Tayangan TV Saat Ini (Active Broadcast) */}
+      {/* Banner Siaran Global Saat Ini */}
       <div className="nb-box p-5 bg-[#FFFFFF] border-2 border-[#111111] shadow-[4px_4px_0px_#111111]">
         <h2 className="text-xs font-mono uppercase tracking-wider text-[#5C5C5C] font-bold mb-2">
-          STATUS SIARAN TV MEJA PIKET SAAT INI
+          STATUS SIARAN GLOBAL SAAT INI
         </h2>
         {activeInfo?.mode === "SCHEDULED" && activeInfo.schedule && activeInfo.playlist && (
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
             <div>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-xs px-2 py-0.5 border border-[#111111] bg-[#1F9D55] text-[#FFFFFF] font-bold">
-                  ● SEDANG TAYANG (JADWAL OTOMATIS)
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-xs px-2 py-0.5 border border-[#111111] bg-[#1F9D55] text-[#111111] font-bold">
+                  ● SEDANG TAYANG (JADWAL GLOBAL)
                 </span>
                 <span className="font-bold text-base">{activeInfo.schedule.name}</span>
               </div>
@@ -277,14 +335,14 @@ export default function SchedulesPage() {
         {activeInfo?.mode === "DEFAULT_FALLBACK" && activeInfo.playlist && (
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
             <div>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-xs px-2 py-0.5 border border-[#111111] bg-[#FF5C00] font-bold">
-                  ● SEDANG TAYANG (PLAYLIST DEFAULT)
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-xs px-2 py-0.5 border border-[#111111] bg-[#FF5C00] text-[#111111] font-bold">
+                  ● DEFAULT GLOBAL AKTIF
                 </span>
                 <span className="font-bold text-base">{activeInfo.playlist.name}</span>
               </div>
               <p className="text-xs text-[#5C5C5C] font-mono mt-1">
-                Tidak ada jadwal aktif pada jam ini. TV otomatis memutar konten playlist cadangan default (DEC-016).
+                Tidak ada jadwal global pada jam ini. TV yang memiliki jadwal atau default grup tetap mengikuti pengaturan grupnya.
               </p>
             </div>
           </div>
@@ -292,42 +350,69 @@ export default function SchedulesPage() {
 
         {activeInfo?.mode === "NONE" && (
           <div className="text-xs text-[#5C5C5C] font-mono">
-            ○ Tidak ada jadwal aktif dan belum ada playlist default yang diatur. TV menampilkan layar standby.
+            ○ Tidak ada jadwal global aktif dan belum ada playlist default global yang diatur.
           </div>
         )}
       </div>
 
-      {/* Tabel Data Jadwal Sesuai DESIGN.md §6 */}
-      {loading && (
-        <div className="nb-box p-8 space-y-3">
-          <div className="h-6 bg-[#E0DCD3] animate-pulse w-1/4"></div>
-          <div className="h-10 bg-[#E0DCD3] animate-pulse w-full"></div>
-          <div className="h-10 bg-[#E0DCD3] animate-pulse w-full"></div>
+      {/* Error State */}
+      {error && (
+        <div
+          role="alert"
+          className="border-2 border-[#D7263D] bg-[#FFFFFF] p-4 text-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-[4px_4px_0px_#D7263D]"
+        >
+          <div className="text-[#B01C2E]">
+            <strong className="font-mono uppercase mr-2">GAGAL MEMUAT:</strong>
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              fetchSchedules();
+            }}
+            className="nb-button-secondary min-h-[44px] px-4 py-2 text-xs shrink-0"
+          >
+            Coba Lagi
+          </button>
         </div>
       )}
 
-      {!loading && schedules.length === 0 && (
+      {/* Loading State */}
+      {loading && !error && (
+        <div className="nb-box p-8 space-y-3" aria-busy="true">
+          <p className="text-xs font-mono font-bold text-[#5C5C5C]">Memuat daftar jadwal tayang...</p>
+          <div className="h-10 bg-[#E0DCD3] animate-pulse w-full" />
+          <div className="h-10 bg-[#E0DCD3] animate-pulse w-full" />
+        </div>
+      )}
+
+      {/* Empty State */}
+      {!loading && !error && schedules.length === 0 && (
         <div className="nb-box p-10 text-center space-y-4">
           <h3 className="text-lg font-bold">Belum ada jadwal tayang</h3>
           <p className="text-sm text-[#5C5C5C] max-w-md mx-auto">
-            Buat jadwal siaran dengan menentukan waktu mulai, waktu selesai, dan prioritas penayangan konten di layar TV.
+            Buat jadwal siaran dengan menentukan target grup TV, waktu mulai, waktu selesai, dan prioritas penayangan.
           </p>
           <button
+            type="button"
             onClick={() => setShowCreateModal(true)}
-            className="nb-button-primary px-5 py-2.5 text-sm"
+            className="nb-button-primary min-h-[44px] px-5 py-2.5 text-sm"
           >
             Buat Jadwal Pertama
           </button>
         </div>
       )}
 
-      {!loading && schedules.length > 0 && (
+      {/* Tabel Data Jadwal */}
+      {!loading && !error && schedules.length > 0 && (
         <div className="nb-box overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="bg-[#111111] text-[#FFFFFF] text-xs font-mono uppercase tracking-wider">
                 <tr>
                   <th className="px-4 py-3">Nama Jadwal</th>
+                  <th className="px-4 py-3">Target TV</th>
                   <th className="px-4 py-3">Playlist Ditayangkan</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Waktu Mulai (WIB)</th>
@@ -337,69 +422,88 @@ export default function SchedulesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y-2 divide-[#111111] bg-[#FFFFFF]">
-                {schedules.map((s) => {
-                  return (
-                    <tr key={s.id} className="hover:bg-[#F5F0E8] transition-colors">
-                      <td className="px-4 py-3 font-semibold">
-                        {s.name}
-                        <span className="block text-xs font-mono text-[#5C5C5C] font-normal">
-                          {s.is_active ? "Status: Aktif" : "Status: Dinonaktifkan"}
+                {schedules.map((s) => (
+                  <tr key={s.id} className="hover:bg-[#F5F0E8] transition-colors">
+                    <td className="px-4 py-3 font-semibold">
+                      {s.name}
+                      <span className="block text-xs font-mono text-[#5C5C5C] font-normal">
+                        {s.is_active ? "Status: Aktif" : "Status: Dinonaktifkan"}
+                      </span>
+                    </td>
+
+                    <td className="px-4 py-3">
+                      {s.target_all ? (
+                        <span className="inline-block font-mono text-xs font-bold px-2 py-0.5 border border-[#111111] bg-[#F5F0E8] text-[#111111]">
+                          SEMUA TV
                         </span>
-                      </td>
+                      ) : (
+                        <div className="flex flex-wrap gap-1">
+                          {(s.targets || []).map((grp) => (
+                            <span
+                              key={grp.id}
+                              className="inline-block font-mono text-xs font-bold px-2 py-0.5 border border-[#111111] bg-[#FFFFFF] text-[#111111]"
+                            >
+                              {grp.name}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
 
-                      <td className="px-4 py-3 font-medium">
-                        {s.playlist_name}
-                      </td>
+                    <td className="px-4 py-3 font-medium">
+                      {s.playlist_name}
+                    </td>
 
-                      <td className="px-4 py-3">
-                        <span
-                          className={`font-mono text-xs font-bold px-2 py-0.5 border border-[#111111] ${
-                            s.status_label === "Sedang Tayang"
-                              ? "bg-[#1F9D55] text-[#FFFFFF]"
-                              : s.status_label === "Terjadwal"
-                              ? "bg-[#FF5C00] text-[#111111]"
-                              : s.status_label === "Selesai"
-                              ? "bg-[#E0DCD3] text-[#5C5C5C]"
-                              : "bg-[#FFFFFF] text-[#5C5C5C]"
+                    <td className="px-4 py-3">
+                      <span
+                        className={`font-mono text-xs font-bold px-2 py-0.5 border border-[#111111] ${
+                          s.status_label === "Sedang Tayang"
+                            ? "bg-[#1F9D55] text-[#111111]"
+                            : s.status_label === "Terjadwal"
+                            ? "bg-[#FF5C00] text-[#111111]"
+                            : s.status_label === "Selesai"
+                            ? "bg-[#E0DCD3] text-[#5C5C5C]"
+                            : "bg-[#FFFFFF] text-[#5C5C5C]"
+                        }`}
+                      >
+                        {s.status_label.toUpperCase()}
+                      </span>
+                    </td>
+
+                    <td className="px-4 py-3 font-mono text-xs">
+                      {formatDateTime(s.start_at)}
+                    </td>
+
+                    <td className="px-4 py-3 font-mono text-xs">
+                      {formatDateTime(s.end_at)}
+                    </td>
+
+                    <td className="px-4 py-3 font-mono text-center font-bold">
+                      {s.priority}
+                    </td>
+
+                    <td className="px-4 py-3 text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleActive(s.id, s.is_active)}
+                          className={`min-h-[44px] px-3 py-1.5 text-xs font-mono font-bold border-2 border-[#111111] ${
+                            s.is_active ? "bg-[#F5F0E8] hover:bg-[#E0DCD3]" : "bg-[#FF5C00] text-[#111111]"
                           }`}
                         >
-                          {s.status_label.toUpperCase()}
-                        </span>
-                      </td>
-
-                      <td className="px-4 py-3 font-mono text-xs">
-                        {formatDateTime(s.start_at)}
-                      </td>
-
-                      <td className="px-4 py-3 font-mono text-xs">
-                        {formatDateTime(s.end_at)}
-                      </td>
-
-                      <td className="px-4 py-3 font-mono text-center font-bold">
-                        {s.priority}
-                      </td>
-
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            onClick={() => handleToggleActive(s.id, s.is_active)}
-                            className={`px-2.5 py-1 text-xs font-mono font-bold border border-[#111111] ${
-                              s.is_active ? "bg-[#F5F0E8] hover:bg-[#E0DCD3]" : "bg-[#FF5C00]"
-                            }`}
-                          >
-                            {s.is_active ? "Nonaktifkan" : "Aktifkan"}
-                          </button>
-                          <button
-                            onClick={() => handleDelete(s.id, s.name)}
-                            className="nb-button-danger px-2.5 py-1 text-xs"
-                          >
-                            Hapus
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
+                          {s.is_active ? "Nonaktifkan" : "Aktifkan"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(s.id, s.name)}
+                          className="nb-button-danger min-h-[44px] px-3 py-1.5 text-xs"
+                        >
+                          Hapus
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -411,15 +515,19 @@ export default function SchedulesPage() {
         <div
           role="dialog"
           aria-modal="true"
+          aria-labelledby="create-schedule-title"
           onKeyDown={(e) => e.key === "Escape" && setShowCreateModal(false)}
           className="fixed inset-0 z-50 bg-[#111111]/70 flex items-center justify-center p-4 overflow-y-auto"
         >
           <div className="nb-box bg-[#FFFFFF] max-w-lg w-full p-6 space-y-5 my-8">
             <div className="flex items-center justify-between border-b-2 border-[#111111] pb-3">
-              <h2 className="text-lg font-bold">Buat Jadwal Tayang Baru</h2>
+              <h2 id="create-schedule-title" className="text-lg font-bold">
+                Buat Jadwal Tayang Baru
+              </h2>
               <button
+                type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="font-mono text-sm font-bold px-2 py-0.5 border border-[#111111] hover:bg-[#F5F0E8]"
+                className="min-h-[44px] min-w-[44px] font-mono text-xs font-bold px-2.5 py-1 border-2 border-[#111111] hover:bg-[#F5F0E8]"
               >
                 [ESC]
               </button>
@@ -428,7 +536,7 @@ export default function SchedulesPage() {
             {formError && (
               <div
                 role="alert"
-                className="border-2 border-[#D7263D] bg-[#FFFFFF] p-3 text-xs text-[#D7263D] font-medium shadow-[2px_2px_0px_#D7263D]"
+                className="border-2 border-[#D7263D] bg-[#FFFFFF] p-3 text-xs text-[#B01C2E] font-bold shadow-[2px_2px_0px_#D7263D]"
               >
                 {formError}
               </div>
@@ -436,25 +544,31 @@ export default function SchedulesPage() {
 
             <form onSubmit={handleCreateSchedule} className="space-y-4 text-sm">
               <div className="space-y-1">
-                <label className="block font-bold text-xs uppercase">Nama Jadwal</label>
+                <label htmlFor="sched_name" className="block font-bold text-xs uppercase">
+                  Nama Jadwal
+                </label>
                 <input
+                  id="sched_name"
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Contoh: Jadwal Siaran Pagi Piket"
-                  className="w-full py-2 px-3 border-2 border-[#111111] bg-[#FFFFFF] text-sm"
+                  placeholder="Contoh: Jadwal Siaran Pagi Lobi"
+                  className="w-full min-h-[44px] py-2 px-3 border-2 border-[#111111] bg-[#FFFFFF] text-sm"
                   autoFocus
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="block font-bold text-xs uppercase">Pilih Playlist</label>
+                <label htmlFor="sched_playlist" className="block font-bold text-xs uppercase">
+                  Pilih Playlist
+                </label>
                 <select
+                  id="sched_playlist"
                   required
                   value={playlistId}
                   onChange={(e) => setPlaylistId(e.target.value)}
-                  className="w-full py-2 px-3 border-2 border-[#111111] bg-[#FFFFFF] text-sm font-mono"
+                  className="w-full min-h-[44px] py-2 px-3 border-2 border-[#111111] bg-[#FFFFFF] text-sm font-mono"
                 >
                   {playlists.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -464,72 +578,152 @@ export default function SchedulesPage() {
                 </select>
               </div>
 
+              {/* Field Target TV (V2.0) */}
+              <fieldset className="space-y-2 border-2 border-[#111111] p-3 bg-[#F5F0E8]">
+                <legend className="px-1.5 font-bold text-xs uppercase bg-[#FFFFFF] border border-[#111111]">
+                  Target Penayangan
+                </legend>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <label className="min-h-[44px] flex-1 flex items-center gap-2.5 px-3 py-2 border-2 border-[#111111] bg-[#FFFFFF] cursor-pointer">
+                    <input
+                      type="radio"
+                      name="schedule_target_mode"
+                      checked={targetAll}
+                      onChange={() => setTargetAll(true)}
+                      className="w-4 h-4 accent-[#111111]"
+                    />
+                    <span className="text-xs font-bold">Semua TV (Global)</span>
+                  </label>
+                  <label className="min-h-[44px] flex-1 flex items-center gap-2.5 px-3 py-2 border-2 border-[#111111] bg-[#FFFFFF] cursor-pointer">
+                    <input
+                      type="radio"
+                      name="schedule_target_mode"
+                      checked={!targetAll}
+                      onChange={() => setTargetAll(false)}
+                      className="w-4 h-4 accent-[#111111]"
+                    />
+                    <span className="text-xs font-bold">Grup TV Tertentu</span>
+                  </label>
+                </div>
+
+                {!targetAll && (
+                  <div className="pt-2 space-y-1.5">
+                    {groups.length === 0 ? (
+                      <p className="text-xs text-[#5C5C5C]">
+                        Belum ada grup TV terdaftar. Buat grup terlebih dahulu di halaman{" "}
+                        <Link href="/groups" className="underline font-bold text-[#111111]">
+                          Grup TV
+                        </Link>
+                        .
+                      </p>
+                    ) : (
+                      <div className="border-2 border-[#111111] bg-[#FFFFFF] divide-y divide-[#111111] max-h-40 overflow-y-auto">
+                        {groups.map((grp) => {
+                          const checked = selectedGroupIds.includes(grp.id);
+                          return (
+                            <label
+                              key={grp.id}
+                              className="min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 cursor-pointer hover:bg-[#F5F0E8]"
+                            >
+                              <span className="flex items-center gap-2.5">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleGroupSelection(grp.id)}
+                                  className="w-4 h-4 accent-[#111111]"
+                                />
+                                <span className="text-xs font-bold">{grp.name}</span>
+                              </span>
+                              <span className="text-[11px] font-mono text-[#5C5C5C]">
+                                {grp.member_count} TV
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </fieldset>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="block font-bold text-xs uppercase">Waktu Mulai (WIB)</label>
+                  <label htmlFor="sched_start" className="block font-bold text-xs uppercase">
+                    Waktu Mulai (WIB)
+                  </label>
                   <input
+                    id="sched_start"
                     type="datetime-local"
                     required
                     value={startAtLocal}
                     onChange={(e) => setStartAtLocal(e.target.value)}
-                    className="w-full py-2 px-3 border-2 border-[#111111] bg-[#F5F0E8] text-xs font-mono"
+                    className="w-full min-h-[44px] py-2 px-3 border-2 border-[#111111] bg-[#F5F0E8] text-xs font-mono"
                   />
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block font-bold text-xs uppercase">Waktu Selesai (WIB, Opsional)</label>
+                  <label htmlFor="sched_end" className="block font-bold text-xs uppercase">
+                    Waktu Selesai (WIB, Opsional)
+                  </label>
                   <input
+                    id="sched_end"
                     type="datetime-local"
                     value={endAtLocal}
                     onChange={(e) => setEndAtLocal(e.target.value)}
-                    className="w-full py-2 px-3 border-2 border-[#111111] bg-[#F5F0E8] text-xs font-mono"
+                    className="w-full min-h-[44px] py-2 px-3 border-2 border-[#111111] bg-[#F5F0E8] text-xs font-mono"
                   />
-                  <span className="block text-[10px] text-[#5C5C5C]">
-                    Kosongkan jika tayang tanpa batas akhir (DEC-015).
+                  <span className="block text-[11px] text-[#5C5C5C]">
+                    Kosongkan jika tayang tanpa batas akhir.
                   </span>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="block font-bold text-xs uppercase">Prioritas</label>
+                  <label htmlFor="sched_prio" className="block font-bold text-xs uppercase">
+                    Prioritas
+                  </label>
                   <input
+                    id="sched_prio"
                     type="number"
                     value={priority}
-                    onChange={(e) => setPriority(parseInt(e.target.value, 10))}
-                    className="w-full py-2 px-3 border-2 border-[#111111] bg-[#FFFFFF] text-sm font-mono"
+                    onChange={(e) => setPriority(parseInt(e.target.value || "0", 10))}
+                    className="w-full min-h-[44px] py-2 px-3 border-2 border-[#111111] bg-[#FFFFFF] text-sm font-mono"
                   />
-                  <span className="block text-[10px] text-[#5C5C5C]">
-                    Angka lebih besar menang saat jadwal bertumpukan.
+                  <span className="block text-[11px] text-[#5C5C5C]">
+                    Angka lebih besar menang; pada prioritas sama, jadwal grup mengalahkan global.
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2 pt-6">
-                  <input
-                    type="checkbox"
-                    id="is_active_check"
-                    checked={isActive}
-                    onChange={(e) => setIsActive(e.target.checked)}
-                    className="w-4 h-4 border-2 border-[#111111]"
-                  />
-                  <label htmlFor="is_active_check" className="text-xs font-bold cursor-pointer">
-                    Jadwal Langsung Aktif
+                <div className="flex items-center pt-5">
+                  <label
+                    htmlFor="is_active_check"
+                    className="min-h-[44px] inline-flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      id="is_active_check"
+                      checked={isActive}
+                      onChange={(e) => setIsActive(e.target.checked)}
+                      className="w-5 h-5 border-2 border-[#111111] accent-[#111111]"
+                    />
+                    <span className="text-xs font-bold">Jadwal Langsung Aktif</span>
                   </label>
                 </div>
               </div>
 
-              <div className="pt-3 flex justify-end gap-2 border-t border-[#111111]">
+              <div className="pt-3 flex justify-end gap-3 border-t-2 border-[#111111]">
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="nb-button-secondary px-4 py-2 text-xs"
+                  className="nb-button-secondary min-h-[44px] px-4 py-2 text-xs"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="nb-button-primary px-5 py-2 text-xs disabled:opacity-50"
+                  className="nb-button-primary min-h-[44px] px-5 py-2 text-xs disabled:opacity-50"
                 >
                   {submitting ? "Menyimpan..." : "Simpan Jadwal"}
                 </button>
@@ -539,7 +733,6 @@ export default function SchedulesPage() {
         </div>
       )}
 
-      {/* Modal Dialog Konfirmasi Neo-Brutalist */}
       <ConfirmModal
         {...confirmModal}
         onCancel={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}

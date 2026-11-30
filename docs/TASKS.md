@@ -15,6 +15,11 @@ Setiap task adalah slice end-to-end yang terlihat pengguna (bukan layer teknis s
 | TASK-05 | Registrasi & pairing client | FR-05, FR-06 | DEC-004, DEC-008, DEC-009, DEC-011 | TASK-01 | COMPLETED |
 | TASK-06 | Manifest & auto sync pull | FR-07, FR-08 | DEC-001, DEC-008, DEC-010, DEC-016 | TASK-04, TASK-05 | COMPLETED |
 | TASK-07 | Revoke & monitoring status | FR-04, FR-09, FR-10 | DEC-001, DEC-004, DEC-009, DEC-010, DEC-018 | TASK-06 | COMPLETED |
+| TASK-08 | Skema grup + CRUD grup & anggota | FR-11 | DEC-021, DEC-023 | TASK-07 | COMPLETED |
+| TASK-09 | Resolver timeline shared + target jadwal | FR-12 | DEC-021, DEC-022, DEC-023 | TASK-08 | COMPLETED |
+| TASK-10 | Manifest v2, adapter v1, route heartbeat | FR-13 | DEC-025, DEC-033, DEC-034 | TASK-09 | COMPLETED |
+| TASK-11 | Player 2.0: slot engine, offset jam, prefetch | FR-13 | DEC-025 | TASK-10 | COMPLETED |
+| TASK-12 | Auto-update player + badge versi di dashboard | FR-14 | DEC-034 | TASK-11 | COMPLETED |
 
 ## 3. Detail Task
 
@@ -101,3 +106,58 @@ Setiap task adalah slice end-to-end yang terlihat pengguna (bukan layer teknis s
   4. Aksi upload, hapus, ubah jadwal, pair, revoke, dan sync gagal tercatat di tabel audit log (DEC-018).
   5. Scheduled task harian membersihkan entri audit log yang berusia lebih dari 180 hari.
 - Verifikasi: Uji revoke dan pantau transisi UI player; uji filter dan retensi audit log.
+
+### TASK-08: Skema Grup + CRUD Grup & Anggota (Rilis 2.0)
+- Tujuan: Menambahkan tabel `client_group`, `client_group_member`, dan `schedule_target` secara aditif dengan Prisma Migrate baseline, endpoint `/api/v1/admin/groups`, serta halaman Grup TV master-detail di dashboard.
+- Sumber: FR-11; DATABASE §2.6; API §4.10; FEATURES §7. DEC: DEC-021, DEC-023.
+- Dependensi: TASK-07.
+- Acceptance Criteria:
+  1. Migrasi skema bersifat aditif; jadwal V1 otomatis memiliki `target_all = true`.
+  2. Admin dapat membuat, mengubah, mengganti anggota secara transaksional, dan menghapus grup; Operator hanya memiliki akses baca (`403 FORBIDDEN` pada mutasi).
+  3. Nama grup duplikat menghasilkan `409 CONFLICT`.
+  4. Hapus grup yang menjadi satu-satunya target jadwal ditolak dengan `409 CONFLICT` disertai daftar jadwal pemblokir.
+  5. Seluruh mutasi grup tercatat pada tabel `audit_log`.
+- Verifikasi: Integration test `groups.test.ts` + uji antarmuka halaman Grup TV.
+
+### TASK-09: Resolver Timeline Shared + Target Jadwal (Rilis 2.0)
+- Tujuan: Menyediakan evaluator timeline murni di `@sinkro/shared` (`isScheduleApplicable`, `compareSchedules`, `resolveDefault`, `buildTimeline`, `selectCurrentSlot`) dan memperluas API serta form Jadwal untuk target grup/global.
+- Sumber: FR-12; FEATURES §3.2; API §4.8. DEC: DEC-021, DEC-022, DEC-023.
+- Dependensi: TASK-08.
+- Acceptance Criteria:
+  1. Overlap jadwal dievaluasi deterministik: `priority DESC` > grup spesifik > global > `start_at DESC` > `created_at DESC`.
+  2. Fallback default dievaluasi deterministik: default grup (`priority DESC`, `name ASC`) > default global > `STANDBY`.
+  3. Segmen bersebelahan dengan sumber dan playlist identik digabungkan; slot ujung memakai `null` agar hash manifest stabil.
+  4. `POST/PATCH /api/v1/admin/schedules` memvalidasi `target_all=false` wajib memiliki `group_ids` valid (`400`/`404`).
+  5. `resolveActiveSchedule` V1 tetap lulus seluruh unit test regresi V1.
+- Verifikasi: Unit test `timeline.test.ts` dan perluasan `schedules.test.ts`.
+
+### TASK-10: Manifest v2, Adapter v1, & Route Heartbeat (Rilis 2.0)
+- Tujuan: Menyediakan `GET /api/v2/client/manifest` berbasis timeline 48 jam, mengubah `GET /api/v1/client/manifest` menjadi adapter di atas timeline engine, dan memperbaiki `POST /api/v1/client/heartbeat`.
+- Sumber: FR-13; API §3.3, §3.3b, §3.3c; FEATURES §5.2. DEC: DEC-025, DEC-033, DEC-034.
+- Dependensi: TASK-09.
+- Acceptance Criteria:
+  1. `GET /api/v2/client/manifest` mengembalikan `slots`, `playlists`, `server_time`, dan `min_player_version`, serta mencatat `X-Player-Version` ke `client.app_version`.
+  2. Query `?since=<hash_sama>` mengembalikan `{ unchanged: true }` tanpa payload `slots`/`playlists`.
+  3. TV yang tergabung di grup menerima jadwal grupnya pada manifest v2 maupun adapter manifest v1.
+  4. `POST /api/v1/client/heartbeat` mengembalikan `204 No Content` dan memperbarui `last_seen_at`.
+- Verifikasi: Integration test `manifest_v2.test.ts` dan regresi penuh `manifest.test.ts`.
+
+### TASK-11: Player 2.0: Slot Engine, Offset Jam, & Prefetch (Rilis 2.0)
+- Tujuan: Memperbarui `apps/player` ke v2.0.0 untuk polling manifest v2, menyinkronkan offset jam lokal terhadap `server_time`, melakukan prefetch media seluruh playlist di window, dan mengganti tayangan tepat pada batas slot.
+- Sumber: FR-13; FEATURES §5.2. DEC: DEC-025.
+- Dependensi: TASK-10.
+- Acceptance Criteria:
+  1. Player menghitung dan menyimpan `clockOffsetMs` dari `server_time` sehingga transisi slot tetap akurat saat offline.
+  2. Seluruh media unik di kamus `playlists` diunduh ke Cache API dengan verifikasi SHA-256; berkas di luar window dibersihkan oleh GC.
+  3. Evaluator slot 1 detik melakukan pergantian playlist saat `schedule_id`/`playlist_id`/`source` berubah dan menampilkan layar standby pada slot `STANDBY`.
+- Verifikasi: Build `@sinkro/player` tanpa error TypeScript dan verifikasi alur slot & offline cache.
+
+### TASK-12: Auto-Update Player + Badge Versi di Dashboard (Rilis 2.0)
+- Tujuan: Mengaktifkan mekanisme reload otomatis player saat versi tertinggal dari `MIN_PLAYER_VERSION` dengan proteksi anti reload-loop, mengatur header `no-cache` pada `index.html` player, dan menampilkan chip grup serta badge `PERLU UPDATE` di halaman Status TV.
+- Sumber: FR-14; API §4.3; FEATURES §5.2, §9. DEC: DEC-034.
+- Dependensi: TASK-11.
+- Acceptance Criteria:
+  1. `compareSemver` dan `isPlayerOutdated` menangani perbandingan semver secara akurat dan aman terhadap input tidak valid.
+  2. Player yang lebih tua dari `min_player_version` melakukan reload pada batas pergantian item dan menahan reload ulang minimal 10 menit untuk versi target yang sama (`sinkro_reload_guard`).
+  3. `GET /api/v1/admin/clients` menyertakan `groups` dan `needs_update`; halaman Status TV menampilkan chip grup, versi aktual, dan badge `⚠ PERLU UPDATE`.
+- Verifikasi: Unit test `version.ts`, integration test `clients`, dan build `@sinkro/web`.

@@ -3,79 +3,55 @@ import { prisma } from "../../prisma.js";
 import { requireClientToken } from "../../middlewares/clientAuth.js";
 import {
   calculateManifestHash,
-  resolveActiveSchedule,
+  selectCurrentSlot,
   SYSTEM_LIMITS,
+  type ManifestItem,
 } from "@sinkro/shared";
+import { loadClientTimeline } from "../../services/manifestBuilder.js";
 
 export const clientManifestRouter = Router();
 
 /**
  * GET /api/v1/client/manifest
- * Endpoint inti sinkronisasi TV client (DEC-001, DEC-010, DEC-016).
+ * Adapter kompatibilitas V1 di atas timeline engine V2 (DEC-001, DEC-016, DEC-033).
  */
 clientManifestRouter.get("/manifest", requireClientToken, async (req, res, next) => {
   try {
     const client = req.clientDevice!;
     const sinceHash = req.query.since as string | undefined;
+    const rawPlayerVersion = req.headers["x-player-version"];
+    const reportedVersion =
+      typeof rawPlayerVersion === "string" && rawPlayerVersion.trim().length > 0
+        ? rawPlayerVersion.trim().slice(0, 50)
+        : undefined;
     const now = new Date();
 
-    // 1. Cari jadwal yang memenuhi kriteria waktu
-    const allSchedules = await prisma.schedule.findMany({
-      where: {
-        isActive: true,
-        startAt: { lte: now },
-      },
-      include: {
-        playlist: {
-          include: {
-            items: {
-              orderBy: { position: "asc" },
-              include: { media: true },
-            },
-          },
-        },
-      },
-    });
-
-    const activeSchedule = resolveActiveSchedule(allSchedules, now);
+    const { slots, playlists } = await loadClientTimeline(client.id, now, 1);
+    const currentSlot = selectCurrentSlot(slots, now);
 
     let activePlaylistId: string | null = null;
-    let activePlaylistName: string = "Siaran Standby";
+    let activePlaylistName = "Siaran Standby";
     let activePlaylistVersion = 0;
-    let playlistItems: any[] = [];
+    let items: ManifestItem[] = [];
     let scheduleId = "none";
 
-    if (activeSchedule) {
-      scheduleId = activeSchedule.id;
-      activePlaylistId = activeSchedule.playlist.id;
-      activePlaylistName = activeSchedule.playlist.name;
-      activePlaylistVersion = activeSchedule.playlist.version;
-      playlistItems = activeSchedule.playlist.items;
-    } else {
-      // Fallback ke playlist default jika tidak ada jadwal aktif (DEC-016)
-      const defaultPlaylist = await prisma.playlist.findFirst({
-        where: { isDefault: true },
-        include: {
-          items: {
-            orderBy: { position: "asc" },
-            include: { media: true },
-          },
-        },
-      });
+    if (currentSlot && currentSlot.playlist_id && playlists[currentSlot.playlist_id]) {
+      const activePl = playlists[currentSlot.playlist_id];
+      activePlaylistId = currentSlot.playlist_id;
+      activePlaylistName = activePl.name;
+      activePlaylistVersion = activePl.version;
+      items = activePl.items;
 
-      if (defaultPlaylist) {
+      if (currentSlot.source === "SCHEDULE" && currentSlot.schedule_id) {
+        scheduleId = currentSlot.schedule_id;
+      } else if (currentSlot.source === "GROUP_DEFAULT") {
+        scheduleId = `group_default:${currentSlot.playlist_id}`;
+      } else {
         scheduleId = "default";
-        activePlaylistId = defaultPlaylist.id;
-        activePlaylistName = defaultPlaylist.name;
-        activePlaylistVersion = defaultPlaylist.version;
-        playlistItems = defaultPlaylist.items;
       }
     }
 
-    // Ekstrak sha256 media secara berurutan sesuai position
-    const mediaSha256List = playlistItems.map((item) => item.media.sha256);
-
-    // Hitung hash versi manifest deterministik (DEC-016)
+    const mediaSha256List = items.map((item) => item.sha256);
     const manifestVersionHash = await calculateManifestHash(
       scheduleId,
       activePlaylistVersion,
@@ -85,17 +61,16 @@ clientManifestRouter.get("/manifest", requireClientToken, async (req, res, next)
     const pollInterval =
       Number(process.env.POLL_INTERVAL_SECONDS) || SYSTEM_LIMITS.POLL_INTERVAL_SECONDS;
 
-    // Perbarui status sync client di database
     await prisma.client.update({
       where: { id: client.id },
       data: {
         lastSeenAt: now,
         lastSyncAt: now,
         lastManifestHash: manifestVersionHash,
+        ...(reportedVersion ? { appVersion: reportedVersion } : {}),
       },
     });
 
-    // Jika hash sama persis -> beri respons ringan unchanged: true (DEC-016)
     if (sinceHash && sinceHash === manifestVersionHash) {
       res.status(200).json({
         data: {
@@ -106,19 +81,6 @@ clientManifestRouter.get("/manifest", requireClientToken, async (req, res, next)
       });
       return;
     }
-
-    // Manifest berubah atau baru pertama kali -> kirim daftar item lengkap
-    const items = playlistItems.map((item) => ({
-      media_id: item.media.id,
-      title: item.media.title,
-      type: item.media.type,
-      sha256: item.media.sha256,
-      size_bytes: item.media.sizeBytes,
-      download_url: `/api/v1/client/media/${item.media.id}/content`,
-      duration_seconds: item.durationSec,
-      position: item.position,
-      text_content: item.media.textContent,
-    }));
 
     res.status(200).json({
       data: {
@@ -131,6 +93,23 @@ clientManifestRouter.get("/manifest", requireClientToken, async (req, res, next)
         items,
       },
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/v1/client/heartbeat
+ * Memperbarui last_seen_at secara berkala setiap 30 detik (DEC-010).
+ */
+clientManifestRouter.post("/heartbeat", requireClientToken, async (req, res, next) => {
+  try {
+    const client = req.clientDevice!;
+    await prisma.client.update({
+      where: { id: client.id },
+      data: { lastSeenAt: new Date() },
+    });
+    res.status(204).end();
   } catch (err) {
     next(err);
   }

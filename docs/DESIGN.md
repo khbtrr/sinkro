@@ -132,3 +132,11 @@ Grid & Spacing: Base unit 4px. Container max-width 1280px.
 - Indikator fokus selalu tampak jelas.
 - Status koneksi selalu memadukan teks dan ikon (contoh: `● ONLINE`, `○ OFFLINE`, `◌ PENDING`), tidak pernah hanya mengandalkan warna.
 - Touch target minimal 44x44px pada layar sentuh.
+
+## 13. Catatan Keputusan Visual Rilis 2.0 (R-31)
+
+- **Palet & Kontras Status**: Badge `● ONLINE` memakai teks `#111111` di atas `#1F9D55` (rasio 5.41:1) dan badge `⚠ PERLU UPDATE` memakai `#111111` di atas `--color-warning` `#E0A800` (rasio 8.79:1) agar memenuhi WCAG AA >= 4.5:1 sekaligus terbaca instan dari meja piket.
+- **Layout Halaman Grup TV (`/groups`)**: Menggunakan pola master-detail 4:8 di layar lebar (daftar grup di kiri, pengaturan dan checklist anggota di kanan) dengan tab switcher di layar mobile (`<768px`) supaya admin dapat memindai banyak grup sekaligus mengubah keanggotaan tanpa berpindah halaman.
+- **Disiplin Tanpa Nested Card**: Daftar grup dan checklist anggota TV dipisahkan memakai garis tegas `divide-y` di dalam satu kontainer `.nb-box`, menghindari tumpukan bayangan bertingkat yang mengaburkan hierarki.
+- **Satu Aksen Utama per Viewport**: Ketika daftar grup sudah ada, tombol `+ Buat Grup Baru` memakai gaya sekunder putih dan hanya `Simpan Perubahan Grup` yang memakai aksen `--color-accent` `#FF5C00` agar fokus aksi utama tidak terbelah.
+- **Navigasi Bawah Mobile**: Pada layar `<768px`, navigasi utama berpindah ke bilah bawah tetap (`min-h-[48px]`) dengan ruang `pb-24` pada konten utama sehingga seluruh menu dapat dijangkau ibu jari tanpa menutupi tombol simpan di bagian bawah form.

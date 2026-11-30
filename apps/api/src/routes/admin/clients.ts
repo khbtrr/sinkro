@@ -1,7 +1,7 @@
 import { Router } from "express";
 import crypto from "node:crypto";
 import { prisma } from "../../prisma.js";
-import { AdminPairInputSchema, SYSTEM_LIMITS } from "@sinkro/shared";
+import { AdminPairInputSchema, isPlayerOutdated, SYSTEM_LIMITS } from "@sinkro/shared";
 import { ApiError } from "../../middlewares/errorHandler.js";
 import { requireRole } from "../../middlewares/auth.js";
 import { temporaryApprovedTokenMap } from "../client/register.js";
@@ -252,16 +252,26 @@ adminClientsRouter.delete("/:id", requireRole(["ADMIN"]), async (req, res, next)
 
 /**
  * GET /api/v1/admin/clients
- * Menampilkan daftar seluruh TV client beserta status koneksi (ONLINE / OFFLINE).
+ * Menampilkan daftar seluruh TV client beserta status koneksi, grup, dan status update versi player.
  */
 adminClientsRouter.get("/", requireRole(["ADMIN", "OPERATOR"]), async (_req, res, next) => {
   try {
     const clients = await prisma.client.findMany({
+      include: {
+        groups: {
+          include: {
+            group: {
+              select: { id: true, name: true },
+            },
+          },
+        },
+      },
       orderBy: [{ lastSeenAt: "desc" }, { id: "desc" }],
     });
 
     const now = Date.now();
     const thresholdMs = SYSTEM_LIMITS.OFFLINE_THRESHOLD_SECONDS * 1000;
+    const minPlayerVersion = process.env.MIN_PLAYER_VERSION?.trim() || null;
 
     const data = clients.map((c) => {
       let connectionStatus: "ONLINE" | "OFFLINE" = "OFFLINE";
@@ -271,10 +281,16 @@ adminClientsRouter.get("/", requireRole(["ADMIN", "OPERATOR"]), async (_req, res
         }
       }
 
+      const effectiveVersion = c.appVersion ?? (c.status === "APPROVED" ? "1.0.0" : null);
+      const needsUpdate =
+        c.status === "APPROVED" ? isPlayerOutdated(effectiveVersion, minPlayerVersion) : false;
+
       return {
         id: c.id,
         device_name: c.deviceName,
         app_version: c.appVersion,
+        needs_update: needsUpdate,
+        groups: c.groups.map((m) => ({ id: m.group.id, name: m.group.name })),
         status: c.status,
         connection_status: connectionStatus,
         last_seen_at: c.lastSeenAt?.toISOString() || null,

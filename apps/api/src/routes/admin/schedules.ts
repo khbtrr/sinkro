@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { z } from "zod";
 import { prisma } from "../../prisma.js";
 import { requireRole } from "../../middlewares/auth.js";
 import { ApiError } from "../../middlewares/errorHandler.js";
@@ -10,9 +11,11 @@ import {
 
 export const adminSchedulesRouter = Router();
 
+const GroupIdsPatchSchema = z.array(z.string().uuid("Group ID harus berformat UUID"));
+
 /**
  * GET /api/v1/admin/schedules
- * Menampilkan seluruh daftar jadwal tayang beserta status penayangan.
+ * Menampilkan seluruh daftar jadwal tayang beserta status penayangan dan target grup.
  */
 adminSchedulesRouter.get("/", requireRole(["ADMIN", "OPERATOR"]), async (_req, res, next) => {
   try {
@@ -24,6 +27,13 @@ adminSchedulesRouter.get("/", requireRole(["ADMIN", "OPERATOR"]), async (_req, r
             name: true,
             version: true,
             isDefault: true,
+          },
+        },
+        targets: {
+          include: {
+            group: {
+              select: { id: true, name: true },
+            },
           },
         },
       },
@@ -40,6 +50,8 @@ adminSchedulesRouter.get("/", requireRole(["ADMIN", "OPERATOR"]), async (_req, r
       end_at: s.endAt ? s.endAt.toISOString() : null,
       priority: s.priority,
       is_active: s.isActive,
+      target_all: s.targetAll,
+      targets: s.targets.map((t) => ({ id: t.group.id, name: t.group.name })),
       status_label: getScheduleStatusLabel(s, now),
       created_at: s.createdAt.toISOString(),
       created_by: s.createdBy,
@@ -53,7 +65,7 @@ adminSchedulesRouter.get("/", requireRole(["ADMIN", "OPERATOR"]), async (_req, r
 
 /**
  * GET /api/v1/admin/schedules/active
- * Mengambil jadwal tayang yang sedang aktif saat ini berdasarkan aturan deterministik (DEC-015).
+ * Deprecated di 2.0 (digantikan preview per TV di 2.1): mengevaluasi jadwal global aktif saat ini.
  */
 adminSchedulesRouter.get("/active", requireRole(["ADMIN", "OPERATOR"]), async (_req, res, next) => {
   try {
@@ -62,6 +74,7 @@ adminSchedulesRouter.get("/active", requireRole(["ADMIN", "OPERATOR"]), async (_
     const allSchedules = await prisma.schedule.findMany({
       where: {
         isActive: true,
+        targetAll: true,
         startAt: { lte: now },
       },
       include: {
@@ -146,6 +159,17 @@ adminSchedulesRouter.post("/", requireRole(["ADMIN", "OPERATOR"]), async (req, r
       throw new ApiError(404, "NOT_FOUND", "Playlist yang dipilih tidak ditemukan");
     }
 
+    const uniqueGroupIds = input.target_all ? [] : Array.from(new Set(input.group_ids));
+    if (!input.target_all) {
+      const foundGroups = await prisma.clientGroup.findMany({
+        where: { id: { in: uniqueGroupIds } },
+        select: { id: true },
+      });
+      if (foundGroups.length !== uniqueGroupIds.length) {
+        throw new ApiError(404, "NOT_FOUND", "Satu atau lebih grup TV target tidak ditemukan");
+      }
+    }
+
     const created = await prisma.schedule.create({
       data: {
         name: input.name,
@@ -154,10 +178,22 @@ adminSchedulesRouter.post("/", requireRole(["ADMIN", "OPERATOR"]), async (req, r
         endAt: input.end_at ? new Date(input.end_at) : null,
         priority: input.priority,
         isActive: input.is_active,
+        targetAll: input.target_all,
         createdBy: req.user!.userId,
+        targets:
+          uniqueGroupIds.length > 0
+            ? {
+                create: uniqueGroupIds.map((groupId) => ({ groupId })),
+              }
+            : undefined,
       },
       include: {
         playlist: true,
+        targets: {
+          include: {
+            group: { select: { id: true, name: true } },
+          },
+        },
       },
     });
 
@@ -174,6 +210,8 @@ adminSchedulesRouter.post("/", requireRole(["ADMIN", "OPERATOR"]), async (req, r
           start_at: created.startAt.toISOString(),
           end_at: created.endAt?.toISOString() || null,
           priority: created.priority,
+          target_all: created.targetAll,
+          group_ids: uniqueGroupIds,
         },
       },
     });
@@ -188,6 +226,8 @@ adminSchedulesRouter.post("/", requireRole(["ADMIN", "OPERATOR"]), async (req, r
         end_at: created.endAt ? created.endAt.toISOString() : null,
         priority: created.priority,
         is_active: created.isActive,
+        target_all: created.targetAll,
+        targets: created.targets.map((t) => ({ id: t.group.id, name: t.group.name })),
         created_at: created.createdAt.toISOString(),
       },
     });
@@ -198,7 +238,7 @@ adminSchedulesRouter.post("/", requireRole(["ADMIN", "OPERATOR"]), async (req, r
 
 /**
  * PATCH /api/v1/admin/schedules/:id
- * Memperbarui data atau mengaktifkan/menonaktifkan jadwal.
+ * Memperbarui data, target grup, atau mengaktifkan/menonaktifkan jadwal.
  */
 adminSchedulesRouter.patch("/:id", requireRole(["ADMIN", "OPERATOR"]), async (req, res, next) => {
   try {
@@ -206,6 +246,7 @@ adminSchedulesRouter.patch("/:id", requireRole(["ADMIN", "OPERATOR"]), async (re
 
     const existing = await prisma.schedule.findUnique({
       where: { id: scheduleId },
+      include: { targets: { select: { groupId: true } } },
     });
 
     if (!existing) {
@@ -222,10 +263,73 @@ adminSchedulesRouter.patch("/:id", requireRole(["ADMIN", "OPERATOR"]), async (re
     }
     if (req.body.playlist_id) updateData.playlistId = String(req.body.playlist_id);
 
-    const updated = await prisma.schedule.update({
-      where: { id: scheduleId },
-      data: updateData,
-      include: { playlist: true },
+    const effectiveStart = updateData.startAt ?? existing.startAt;
+    const effectiveEnd = updateData.endAt !== undefined ? updateData.endAt : existing.endAt;
+    if (effectiveEnd && effectiveEnd <= effectiveStart) {
+      throw new ApiError(
+        400,
+        "VALIDATION_ERROR",
+        "Waktu selesai (end_at) harus lebih akhir dari waktu mulai (start_at)"
+      );
+    }
+
+    const nextTargetAll =
+      typeof req.body.target_all === "boolean" ? req.body.target_all : existing.targetAll;
+    const hasGroupIdsUpdate = req.body.group_ids !== undefined;
+    let nextGroupIds: string[] | undefined;
+
+    if (typeof req.body.target_all === "boolean") {
+      updateData.targetAll = req.body.target_all;
+    }
+
+    if (nextTargetAll) {
+      nextGroupIds = [];
+    } else if (hasGroupIdsUpdate) {
+      nextGroupIds = Array.from(new Set(GroupIdsPatchSchema.parse(req.body.group_ids)));
+      if (nextGroupIds.length === 0) {
+        throw new ApiError(
+          400,
+          "VALIDATION_ERROR",
+          "Pilih minimal satu grup TV apabila jadwal tidak ditargetkan ke Semua TV"
+        );
+      }
+      const foundGroups = await prisma.clientGroup.findMany({
+        where: { id: { in: nextGroupIds } },
+        select: { id: true },
+      });
+      if (foundGroups.length !== nextGroupIds.length) {
+        throw new ApiError(404, "NOT_FOUND", "Satu atau lebih grup TV target tidak ditemukan");
+      }
+    } else if (existing.targets.length === 0) {
+      throw new ApiError(
+        400,
+        "VALIDATION_ERROR",
+        "Pilih minimal satu grup TV apabila jadwal tidak ditargetkan ke Semua TV"
+      );
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (nextGroupIds !== undefined) {
+        await tx.scheduleTarget.deleteMany({ where: { scheduleId } });
+        if (nextGroupIds.length > 0) {
+          await tx.scheduleTarget.createMany({
+            data: nextGroupIds.map((groupId) => ({ scheduleId, groupId })),
+          });
+        }
+      }
+
+      return tx.schedule.update({
+        where: { id: scheduleId },
+        data: updateData,
+        include: {
+          playlist: true,
+          targets: {
+            include: {
+              group: { select: { id: true, name: true } },
+            },
+          },
+        },
+      });
     });
 
     await prisma.auditLog.create({
@@ -235,7 +339,10 @@ adminSchedulesRouter.patch("/:id", requireRole(["ADMIN", "OPERATOR"]), async (re
         action: "SCHEDULE_UPDATE",
         targetType: "SCHEDULE",
         targetId: scheduleId,
-        detail: updateData,
+        detail: {
+          ...updateData,
+          ...(nextGroupIds !== undefined ? { group_ids: nextGroupIds } : {}),
+        },
       },
     });
 
@@ -249,6 +356,8 @@ adminSchedulesRouter.patch("/:id", requireRole(["ADMIN", "OPERATOR"]), async (re
         end_at: updated.endAt ? updated.endAt.toISOString() : null,
         priority: updated.priority,
         is_active: updated.isActive,
+        target_all: updated.targetAll,
+        targets: updated.targets.map((t) => ({ id: t.group.id, name: t.group.name })),
       },
     });
   } catch (err) {

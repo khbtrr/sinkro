@@ -29,6 +29,7 @@ export const SYSTEM_LIMITS = {
   MAX_HTML_ZIP_BYTES: 50 * 1024 * 1024, // 50 MB
   MAX_TEXT_BYTES: 64 * 1024,          // 64 KB
   POLL_INTERVAL_SECONDS: 60,
+  MANIFEST_WINDOW_HOURS: 48,
   OFFLINE_THRESHOLD_SECONDS: 180,     // 3x interval
   PAIRING_EXPIRY_MINUTES: 10,
   AUDIT_LOG_RETENTION_DAYS: 180,
@@ -80,6 +81,42 @@ export const CreatePlaylistSchema = z.object({
 });
 export type CreatePlaylistInput = z.infer<typeof CreatePlaylistSchema>;
 
+export const CreateGroupSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Nama grup wajib diisi")
+    .max(100, "Nama grup maksimal 100 karakter"),
+  priority: z.number().int().default(0),
+  default_playlist_id: z
+    .string()
+    .uuid("Default playlist ID harus berformat UUID")
+    .nullable()
+    .optional(),
+});
+export type CreateGroupInput = z.infer<typeof CreateGroupSchema>;
+
+export const UpdateGroupSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Nama grup wajib diisi")
+    .max(100, "Nama grup maksimal 100 karakter")
+    .optional(),
+  priority: z.number().int().optional(),
+  default_playlist_id: z
+    .string()
+    .uuid("Default playlist ID harus berformat UUID")
+    .nullable()
+    .optional(),
+});
+export type UpdateGroupInput = z.infer<typeof UpdateGroupSchema>;
+
+export const UpdateGroupMembersSchema = z.object({
+  client_ids: z.array(z.string().uuid("Client ID harus berformat UUID")),
+});
+export type UpdateGroupMembersInput = z.infer<typeof UpdateGroupMembersSchema>;
+
 export const CreateScheduleSchema = z
   .object({
     name: z.string().min(1, "Nama jadwal wajib diisi").max(100),
@@ -88,6 +125,8 @@ export const CreateScheduleSchema = z
     end_at: z.string().datetime({ message: "Format waktu end_at harus ISO 8601 UTC" }).nullable().optional(),
     priority: z.number().int().default(0),
     is_active: z.boolean().default(true),
+    target_all: z.boolean().default(true),
+    group_ids: z.array(z.string().uuid("Group ID harus berformat UUID")).default([]),
   })
   .refine(
     (data) => {
@@ -99,6 +138,13 @@ export const CreateScheduleSchema = z
     {
       message: "Waktu selesai (end_at) harus lebih akhir dari waktu mulai (start_at)",
       path: ["end_at"],
+    }
+  )
+  .refine(
+    (data) => data.target_all || data.group_ids.length >= 1,
+    {
+      message: "Pilih minimal satu grup TV apabila jadwal tidak ditargetkan ke Semua TV",
+      path: ["group_ids"],
     }
   );
 export type CreateScheduleInput = z.infer<typeof CreateScheduleSchema>;
