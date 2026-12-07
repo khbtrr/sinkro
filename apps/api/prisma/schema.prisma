@@ -26,6 +26,11 @@ enum ActorType {
   SYSTEM
 }
 
+enum ScheduleType {
+  ONCE
+  WEEKLY
+}
+
 model Media {
   id          String         @id @default(uuid()) @db.Uuid
   title       String
@@ -74,20 +79,26 @@ model PlaylistItem {
 }
 
 model Schedule {
-  id         String           @id @default(uuid()) @db.Uuid
-  name       String
-  playlistId String           @map("playlist_id") @db.Uuid
-  startAt    DateTime         @map("start_at") @db.Timestamptz
-  endAt      DateTime?        @map("end_at") @db.Timestamptz
-  priority   Int              @default(0)
-  isActive   Boolean          @default(true) @map("is_active")
-  targetAll  Boolean          @default(true) @map("target_all")
-  createdBy  String?          @map("created_by")
-  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz
-  playlist   Playlist         @relation(fields: [playlistId], references: [id], onDelete: Cascade)
-  targets    ScheduleTarget[]
+  id             String           @id @default(uuid()) @db.Uuid
+  name           String
+  playlistId     String           @map("playlist_id") @db.Uuid
+  scheduleType   ScheduleType     @default(ONCE) @map("schedule_type")
+  startAt        DateTime?        @map("start_at") @db.Timestamptz
+  endAt          DateTime?        @map("end_at") @db.Timestamptz
+  daysOfWeek     Int[]            @default([]) @map("days_of_week")
+  dailyStartTime String?          @map("daily_start_time") @db.VarChar(5)
+  dailyEndTime   String?          @map("daily_end_time") @db.VarChar(5)
+  validFrom      DateTime?        @map("valid_from") @db.Date
+  validUntil     DateTime?        @map("valid_until") @db.Date
+  priority       Int              @default(0)
+  isActive       Boolean          @default(true) @map("is_active")
+  targetAll      Boolean          @default(true) @map("target_all")
+  createdBy      String?          @map("created_by")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  playlist       Playlist         @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  targets        ScheduleTarget[]
 
-  @@index([isActive, startAt, endAt])
+  @@index([isActive, scheduleType, startAt, endAt])
   @@map("schedule")
 }
 

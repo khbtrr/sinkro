@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseTimeHmToMinutes } from "./recurrence.js";
 
 export const MediaTypeEnum = {
   VIDEO: "VIDEO",
@@ -21,6 +22,11 @@ export const ActorTypeEnum = {
   SYSTEM: "SYSTEM",
 } as const;
 export type ActorType = (typeof ActorTypeEnum)[keyof typeof ActorTypeEnum];
+
+export const ScheduleTypeEnum = {
+  ONCE: "ONCE",
+  WEEKLY: "WEEKLY",
+} as const;
 
 // Constraints and Defaults (DEC-010, DEC-011, DEC-012, DEC-013, DEC-018)
 export const SYSTEM_LIMITS = {
@@ -117,34 +123,152 @@ export const UpdateGroupMembersSchema = z.object({
 });
 export type UpdateGroupMembersInput = z.infer<typeof UpdateGroupMembersSchema>;
 
+const DateOnlyRegex = /^\d{4}-\d{2}-\d{2}$/;
+
+function validateSchedulePayload(
+  data: {
+    schedule_type: "ONCE" | "WEEKLY";
+    start_at?: string | null;
+    end_at?: string | null;
+    days_of_week?: number[];
+    daily_start_time?: string | null;
+    daily_end_time?: string | null;
+    valid_from?: string | null;
+    valid_until?: string | null;
+    target_all: boolean;
+    group_ids: string[];
+  },
+  ctx: z.RefinementCtx
+): void {
+  if (!data.target_all && data.group_ids.length < 1) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Pilih minimal satu grup TV apabila jadwal tidak ditargetkan ke Semua TV",
+      path: ["group_ids"],
+    });
+  }
+
+  if (data.schedule_type === "ONCE") {
+    if (!data.start_at) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Waktu mulai (start_at) wajib diisi untuk jadwal sekali-jalan",
+        path: ["start_at"],
+      });
+      return;
+    }
+    if (data.end_at && new Date(data.end_at) <= new Date(data.start_at)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Waktu selesai (end_at) harus lebih akhir dari waktu mulai (start_at)",
+        path: ["end_at"],
+      });
+    }
+    return;
+  }
+
+  // WEEKLY
+  const days = data.days_of_week ?? [];
+  if (days.length === 0) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Pilih minimal satu hari tayang (Senin s/d Minggu) untuk jadwal berulang",
+      path: ["days_of_week"],
+    });
+  }
+
+  const startMin = parseTimeHmToMinutes(data.daily_start_time, false);
+  if (startMin === null) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Jam mulai harian wajib berformat HH:mm (00:00 s/d 23:59)",
+      path: ["daily_start_time"],
+    });
+  }
+
+  const endMin = parseTimeHmToMinutes(data.daily_end_time, true);
+  if (endMin === null) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Jam selesai harian wajib berformat HH:mm (00:01 s/d 24:00)",
+      path: ["daily_end_time"],
+    });
+  }
+
+  if (startMin !== null && endMin !== null && endMin <= startMin) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message:
+        "Jam selesai harian harus lebih akhir dari jam mulai pada hari WIB yang sama (jadwal lintas tengah malam dibagi menjadi dua slot)",
+      path: ["daily_end_time"],
+    });
+  }
+
+  if (data.valid_from && data.valid_until && data.valid_until < data.valid_from) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Tanggal akhir berlaku (valid_until) tidak boleh lebih awal dari valid_from",
+      path: ["valid_until"],
+    });
+  }
+}
+
 export const CreateScheduleSchema = z
   .object({
-    name: z.string().min(1, "Nama jadwal wajib diisi").max(100),
+    name: z.string().trim().min(1, "Nama jadwal wajib diisi").max(100),
     playlist_id: z.string().uuid("Playlist ID harus berformat UUID"),
-    start_at: z.string().datetime({ message: "Format waktu start_at harus ISO 8601 UTC" }),
+    schedule_type: z.enum(["ONCE", "WEEKLY"]).default("ONCE"),
+    start_at: z.string().datetime({ message: "Format waktu start_at harus ISO 8601 UTC" }).nullable().optional(),
     end_at: z.string().datetime({ message: "Format waktu end_at harus ISO 8601 UTC" }).nullable().optional(),
+    days_of_week: z
+      .array(z.number().int().min(1, "Hari minimal 1 (Senin)").max(7, "Hari maksimal 7 (Minggu)"))
+      .default([]),
+    daily_start_time: z.string().nullable().optional(),
+    daily_end_time: z.string().nullable().optional(),
+    valid_from: z
+      .string()
+      .regex(DateOnlyRegex, "Format tanggal valid_from harus YYYY-MM-DD")
+      .nullable()
+      .optional(),
+    valid_until: z
+      .string()
+      .regex(DateOnlyRegex, "Format tanggal valid_until harus YYYY-MM-DD")
+      .nullable()
+      .optional(),
     priority: z.number().int().default(0),
     is_active: z.boolean().default(true),
     target_all: z.boolean().default(true),
     group_ids: z.array(z.string().uuid("Group ID harus berformat UUID")).default([]),
   })
-  .refine(
-    (data) => {
-      if (data.end_at) {
-        return new Date(data.end_at) > new Date(data.start_at);
-      }
-      return true;
-    },
-    {
-      message: "Waktu selesai (end_at) harus lebih akhir dari waktu mulai (start_at)",
-      path: ["end_at"],
-    }
-  )
-  .refine(
-    (data) => data.target_all || data.group_ids.length >= 1,
-    {
-      message: "Pilih minimal satu grup TV apabila jadwal tidak ditargetkan ke Semua TV",
-      path: ["group_ids"],
-    }
-  );
+  .superRefine(validateSchedulePayload);
 export type CreateScheduleInput = z.infer<typeof CreateScheduleSchema>;
+
+export const UpdateScheduleSchema = z.object({
+  name: z.string().trim().min(1, "Nama jadwal wajib diisi").max(100).optional(),
+  playlist_id: z.string().uuid("Playlist ID harus berformat UUID").optional(),
+  schedule_type: z.enum(["ONCE", "WEEKLY"]).optional(),
+  start_at: z.string().datetime({ message: "Format waktu start_at harus ISO 8601 UTC" }).nullable().optional(),
+  end_at: z.string().datetime({ message: "Format waktu end_at harus ISO 8601 UTC" }).nullable().optional(),
+  days_of_week: z
+    .array(z.number().int().min(1, "Hari minimal 1 (Senin)").max(7, "Hari maksimal 7 (Minggu)"))
+    .optional(),
+  daily_start_time: z.string().nullable().optional(),
+  daily_end_time: z.string().nullable().optional(),
+  valid_from: z
+    .string()
+    .regex(DateOnlyRegex, "Format tanggal valid_from harus YYYY-MM-DD")
+    .nullable()
+    .optional(),
+  valid_until: z
+    .string()
+    .regex(DateOnlyRegex, "Format tanggal valid_until harus YYYY-MM-DD")
+    .nullable()
+    .optional(),
+  priority: z.number().int().optional(),
+  is_active: z.boolean().optional(),
+  target_all: z.boolean().optional(),
+  group_ids: z.array(z.string().uuid("Group ID harus berformat UUID")).optional(),
+});
+export type UpdateScheduleInput = z.infer<typeof UpdateScheduleSchema>;
+
+export { validateSchedulePayload };

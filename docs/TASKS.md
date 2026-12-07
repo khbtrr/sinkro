@@ -20,6 +20,10 @@ Setiap task adalah slice end-to-end yang terlihat pengguna (bukan layer teknis s
 | TASK-10 | Manifest v2, adapter v1, route heartbeat | FR-13 | DEC-025, DEC-033, DEC-034 | TASK-09 | COMPLETED |
 | TASK-11 | Player 2.0: slot engine, offset jam, prefetch | FR-13 | DEC-025 | TASK-10 | COMPLETED |
 | TASK-12 | Auto-update player + badge versi di dashboard | FR-14 | DEC-034 | TASK-11 | COMPLETED |
+| TASK-13 | Skema `ScheduleType` + ekspansi WIB & simulator shared | FR-15, FR-16 | DEC-024, DEC-035..039 | TASK-12 | COMPLETED |
+| TASK-14 | API jadwal `ONCE`/`WEEKLY`, manifest berulang, `/timeline`, & `/preview` | FR-15, FR-16 | DEC-024, DEC-032, DEC-035..039 | TASK-13 | COMPLETED |
+| TASK-15 | UI Modal Buat/Edit Jadwal (`ONCE` & `WEEKLY`) + Simulator Tayangan | FR-15, FR-16 | DEC-024, DEC-032, DEC-035, DEC-036, DEC-039 | TASK-14 | COMPLETED |
+| TASK-16 | UI Timeline Mingguan per Grup/Global + dialog konflik klik-untuk-edit | FR-16 | DEC-032, DEC-038 | TASK-15 | COMPLETED |
 
 ## 3. Detail Task
 
@@ -161,3 +165,44 @@ Setiap task adalah slice end-to-end yang terlihat pengguna (bukan layer teknis s
   2. Player yang lebih tua dari `min_player_version` melakukan reload pada batas pergantian item dan menahan reload ulang minimal 10 menit untuk versi target yang sama (`sinkro_reload_guard`).
   3. `GET /api/v1/admin/clients` menyertakan `groups` dan `needs_update`; halaman Status TV menampilkan chip grup, versi aktual, dan badge `⚠ PERLU UPDATE`.
 - Verifikasi: Unit test `version.ts`, integration test `clients`, dan build `@sinkro/web`.
+
+### TASK-13: Skema `ScheduleType` + Mesin Ekspansi WIB & Simulator Shared (Rilis 2.1)
+- Tujuan: Menambahkan enum `ScheduleType` (`ONCE`, `WEEKLY`) beserta kolom pola mingguan pada tabel `schedule`, dan membangun fungsi murni ekspansi WIB, simulasi alasan kalah kandidat, serta pembangun blok timeline mingguan di `@sinkro/shared`.
+- Sumber: FR-15, FR-16; DATABASE §2.3; FEATURES §3.2. DEC: DEC-024, DEC-035, DEC-036, DEC-037.
+- Dependensi: TASK-12.
+- Acceptance Criteria:
+  1. Migrasi Prisma `20261203000000_v2_1_recurring_schedules` bersifat aditif; seluruh jadwal lama otomatis bertipe `ONCE`.
+  2. Validasi Zod menolak jadwal `WEEKLY` lintas tengah malam (`daily_end_time <= daily_start_time`), menerima `daily_end_time = "24:00"`, dan memvalidasi `valid_until >= valid_from`.
+  3. `expandSchedulesToWindow` mengekspansi jadwal `WEEKLY` secara deterministik dalam zona WIB dan memakai `occurrence.startAt` untuk tie-break ke-3 terhadap jadwal `ONCE`.
+  4. `simulateBroadcastAt` dan `buildWeekScheduleSlots` mencatat jadwal pemenang serta kandidat yang tertimpa beserta alasan kalahnya.
+- Verifikasi: Unit test `recurrence.test.ts` lulus 100%.
+
+### TASK-14: API Jadwal `ONCE`/`WEEKLY`, Manifest Berulang, `/timeline`, & `/preview` (Rilis 2.1)
+- Tujuan: Memperluas endpoint `/api/v1/admin/schedules` untuk CRUD & konversi dua arah `ONCE` <-> `WEEKLY`, mengintegrasikan ekspansi `WEEKLY` ke `manifestBuilder` (manifest v2 & adapter v1), serta menyediakan `GET /timeline` dan `GET /preview`.
+- Sumber: FR-15, FR-16; API §4.8. DEC: DEC-024, DEC-032, DEC-035 s/d DEC-039.
+- Dependensi: TASK-13.
+- Acceptance Criteria:
+  1. `POST` dan `PATCH /api/v1/admin/schedules` menyimpan jadwal `ONCE` & `WEEKLY` serta membersihkan kolom jenis lama saat jenis diubah.
+  2. `GET /api/v2/client/manifest` mengirimkan slot hasil ekspansi `WEEKLY` pada jendela 48 jam dengan hash yang tetap stabil antar-polling.
+  3. `GET /api/v1/admin/schedules/timeline` mengembalikan blok 7 hari (`Senin..Minggu`) beserta daftar `overridden` untuk perspektif Global maupun Grup TV.
+  4. `GET /api/v1/admin/schedules/preview` mengembalikan hasil simulasi lengkap untuk target `client_id`, `group_id`, maupun Global.
+- Verifikasi: Integration test `schedules_v2_1.test.ts` + seluruh suite regresi V1/2.0 lulus.
+
+### TASK-15: UI Modal Buat/Edit Jadwal (`ONCE` & `WEEKLY`) + Simulator Tayangan (Rilis 2.1)
+- Tujuan: Membangun modal terpadu Buat/Edit Jadwal yang mendukung pola mingguan (termasuk pintasan hari dan opsi `24:00`) serta panel Simulator Tayangan TV di halaman `/schedules`.
+- Sumber: FR-15, FR-16; DESIGN §14. DEC: DEC-024, DEC-032, DEC-035, DEC-036, DEC-039.
+- Dependensi: TASK-14.
+- Acceptance Criteria:
+  1. Operator dapat membuat dan mengedit jadwal `ONCE` maupun `WEEKLY` dari tabel maupun timeline, termasuk mengubah jenis jadwal.
+  2. Panel Simulator mendukung pilihan TV, Grup TV, atau Global serta waktu WIB bebas/pintasan, menampilkan playlist + media pemenang dan alasan kalah kandidat lain.
+- Verifikasi: Build produksi `@sinkro/web` bersih dan pemeriksaan aksesibilitas/kontras WCAG AA.
+
+### TASK-16: UI Timeline Mingguan per Grup/Global + Dialog Konflik Klik-untuk-Edit (Rilis 2.1)
+- Tujuan: Menyediakan tampilan Timeline Mingguan kalender nyata (`Senin..Minggu`) di `/schedules` dengan indikator konflik `+N tertimpa`, dialog rincian klik-untuk-edit, dan mode responsif pemilih hari satu kolom pada layar kecil.
+- Sumber: FR-16; DESIGN §14. DEC: DEC-032, DEC-038.
+- Dependensi: TASK-15.
+- Acceptance Criteria:
+  1. Mode `Timeline Mingguan` menampilkan blok pemenang efektif sesuai minggu kalender nyata dan filter perspektif Grup/Global.
+  2. Klik blok membuka dialog rincian yang memuat pemenang serta jadwal yang tertimpa beserta alasan kalahnya dan tombol `Edit Jadwal` yang membuka modal Edit.
+  3. Pada lebar `<1024px`, timeline memakai pemilih hari satu kolom tanpa *horizontal overflow*.
+- Verifikasi: Build produksi `@sinkro/web`, pemeriksaan browser/kode per kontrol (`R-35`), dan laporan Delivery Gate `antislop`.

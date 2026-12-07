@@ -1,10 +1,11 @@
 import { prisma } from "../prisma.js";
 import {
   buildTimeline,
+  expandSchedulesToWindow,
   SYSTEM_LIMITS,
   type ManifestV2PlaylistEntry,
+  type RecurrenceScheduleInput,
   type TimelineGroup,
-  type TimelineSchedule,
   type TimelineSlot,
 } from "@sinkro/shared";
 
@@ -16,7 +17,7 @@ export interface LoadedClientTimeline {
 }
 
 /**
- * Memuat grup client, jadwal kandidat dalam jendela [now, now + windowHours),
+ * Memuat grup client, jadwal ONCE & WEEKLY dalam jendela [now, now + windowHours),
  * default playlist global, lalu menyusun timeline slot dan kamus playlist terpakai.
  */
 export async function loadClientTimeline(
@@ -37,8 +38,16 @@ export async function loadClientTimeline(
     prisma.schedule.findMany({
       where: {
         isActive: true,
-        startAt: { lt: to },
-        OR: [{ endAt: null }, { endAt: { gt: now } }],
+        OR: [
+          {
+            scheduleType: "ONCE",
+            startAt: { lt: to },
+            OR: [{ endAt: null }, { endAt: { gt: now } }],
+          },
+          {
+            scheduleType: "WEEKLY",
+          },
+        ],
       },
       include: { targets: true },
     }),
@@ -55,12 +64,18 @@ export async function loadClientTimeline(
     defaultPlaylistId: m.group.defaultPlaylistId,
   }));
 
-  const timelineSchedules: TimelineSchedule[] = candidateSchedules.map((s) => ({
+  const recurrenceInputs: RecurrenceScheduleInput[] = candidateSchedules.map((s) => ({
     id: s.id,
     name: s.name,
     playlistId: s.playlistId,
+    scheduleType: s.scheduleType,
     startAt: s.startAt,
     endAt: s.endAt,
+    daysOfWeek: s.daysOfWeek,
+    dailyStartTime: s.dailyStartTime,
+    dailyEndTime: s.dailyEndTime,
+    validFrom: s.validFrom,
+    validUntil: s.validUntil,
     priority: s.priority,
     isActive: s.isActive,
     targetAll: s.targetAll,
@@ -68,8 +83,10 @@ export async function loadClientTimeline(
     createdAt: s.createdAt,
   }));
 
+  const expandedOccurrences = expandSchedulesToWindow(recurrenceInputs, now, to);
+
   const rawSlots = buildTimeline({
-    schedules: timelineSchedules,
+    schedules: expandedOccurrences,
     clientGroups,
     globalDefaultPlaylistId: globalDefault?.id ?? null,
     from: now,

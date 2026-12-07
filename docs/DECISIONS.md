@@ -115,3 +115,33 @@ Dokumen ini mencatat jawaban pengguna sesuai pilihan dan teks yang diberikan. La
 **Status:** Dijawab
 
 **Jawaban pengguna:** Auto-update: respons polling menyertakan `min_player_version`; player yang lebih tua memuat ulang diri sendiri pada batas pergantian antar-item, dan versi tampil di dashboard.
+
+## DEC-035: Bagaimana koeksistensi jadwal sekali-jalan (`ONCE`) dan berulang mingguan (`WEEKLY`) pada Rilis 2.1?
+
+**Status:** Dijawab
+
+**Jawaban pengguna:** Satu tabel `Schedule` dengan `schedule_type: "ONCE" | "WEEKLY"`; jadwal lama tetap `ONCE`, dan operator dapat memilih maupun mengubah jenis jadwal saat membuat atau mengedit.
+
+## DEC-036: Bagaimana aturan jam harian, batas tengah malam, dan tanggal berlaku pada jadwal `WEEKLY`?
+
+**Status:** Dijawab
+
+**Jawaban pengguna:** Presisi menit `HH:mm` dalam WIB tanpa lintas tengah malam (`daily_end_time > daily_start_time`, mendukung hingga `24:00`); `valid_from` dan `valid_until` keduanya opsional berupa tanggal kalender WIB (`YYYY-MM-DD`) inklusif.
+
+## DEC-037: Nilai `start_at` apa yang dipakai jadwal `WEEKLY` saat tie-break overlap terhadap jadwal `ONCE`?
+
+**Status:** Dijawab
+
+**Jawaban pengguna:** Memakai waktu mulai kemunculan pada hari kejadian (`occurrence.startAt`), lalu `created_at DESC`.
+
+## DEC-038: Bagaimana penyajian Timeline Mingguan dan resolusi konflik visualnya?
+
+**Status:** Dijawab
+
+**Jawaban pengguna:** Tab tampilan di halaman `/schedules` berbasis minggu kalender nyata (`Senin s/d Minggu`) dengan filter perspektif `Semua TV (Global)` atau `Grup TV`; merender blok pemenang utuh dengan badge `+N tertimpa` dan dialog rincian berisi pemenang serta jadwal yang tertimpa untuk klik-untuk-edit (pemilih hari satu kolom pada layar kecil).
+
+## DEC-039: Bagaimana cakupan Simulator Preview Tayangan di Rilis 2.1?
+
+**Status:** Dijawab
+
+**Jawaban pengguna:** Panel Simulator Tayangan di `/schedules` mendukung pilihan target `Perangkat TV`, `Grup TV`, atau `Semua TV (Global)` pada waktu WIB tertentu, menampilkan playlist pemenang beserta daftar medianya serta daftar kandidat jadwal yang kalah dan alasan kalahnya; `/schedules/active` dipertahankan sementara untuk kompatibilitas.

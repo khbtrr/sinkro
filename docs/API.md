@@ -412,26 +412,34 @@ Membuat konten media tipe `TEXT` dari form dashboard (DEC-002, DEC-013).
 - `PATCH /api/v1/admin/playlists/:id/default`: Menandai playlist ini sebagai default (`is_default = true`) dan otomatis menonaktifkan default pada playlist lain (DEC-016).
 - `DELETE /api/v1/admin/playlists/:id`: Hapus playlist (hanya jika tidak dipakai di jadwal aktif).
 
-### 4.8 Manajemen Jadwal Tayang (Schedule)
+### 4.8 Manajemen Jadwal Tayang, Timeline Mingguan, & Simulator Preview
 
-- `GET /api/v1/admin/schedules`: Daftar jadwal tayang beserta `target_all` dan `targets: [{ id, name }]`.
-- `GET /api/v1/admin/schedules/active`: *(Deprecated di 2.0, digantikan preview per-TV di 2.1)* Menampilkan jadwal global yang sedang tayang saat ini sesuai aturan prioritas (DEC-015).
+- `GET /api/v1/admin/schedules`: Daftar jadwal tayang (`ONCE` dan `WEEKLY`) beserta `schedule_type`, `start_at`, `end_at`, `days_of_week`, `daily_start_time`, `daily_end_time`, `valid_from`, `valid_until`, `target_all`, `targets: [{ id, name }]`, dan `status_label`.
+- `GET /api/v1/admin/schedules/timeline?week=YYYY-MM-DD&group_id=<uuid>` (Rilis 2.1, DEC-032, DEC-038):
+  - Mengembalikan jadwal pemenang efektif dan daftar jadwal tertimpa (`overridden`) per segmen waktu pada 7 hari (`Senin..Minggu`) minggu kalender WIB tersebut untuk perspektif Global (tanpa `group_id`) atau Grup TV (`group_id`).
+- `GET /api/v1/admin/schedules/preview?at=<ISO>&client_id=<uuid>&group_id=<uuid>` (Rilis 2.1, DEC-032, DEC-039):
+  - Menyimulasikan tayangan pada waktu `at` (default sekarang) untuk TV spesifik (`client_id`), Grup TV (`group_id`), atau Global. Mengembalikan `source` (`SCHEDULE` / `GROUP_DEFAULT` / `GLOBAL_DEFAULT` / `STANDBY`), playlist pemenang beserta item medianya, serta `overridden_schedules` lengkap dengan teks `reason`.
+- `GET /api/v1/admin/schedules/active`: *(Deprecated, dipertahankan untuk kompatibilitas regresi)* Menampilkan jadwal global (`ONCE` maupun `WEEKLY`) yang sedang tayang saat ini.
 - `POST /api/v1/admin/schedules`:
-  - Request Body:
+  - Request Body (`ONCE` atau `WEEKLY`):
     ```json
     {
-      "name": "Jadwal Piket Siang",
+      "name": "Siaran Pagi Hari Kerja",
       "playlist_id": "d2e8c9a1-7f9a-4b7d-8d8a-1f2e3d4c5b6a",
-      "start_at": "2026-11-20T05:00:00Z",
-      "end_at": "2026-11-20T11:00:00Z",
-      "priority": 10,
+      "schedule_type": "WEEKLY",
+      "days_of_week": [1, 2, 3, 4, 5],
+      "daily_start_time": "07:30",
+      "daily_end_time": "10:00",
+      "valid_from": "2026-12-01",
+      "valid_until": null,
+      "priority": 15,
       "is_active": true,
       "target_all": false,
       "group_ids": ["7a1c2d3e-4f5a-6b7c-8d9e-0f1a2b3c4d5e"]
     }
     ```
-  - Aturan: Input zona waktu WIB dikonversi ke ISO 8601 UTC. `end_at` bersifat opsional (jika kosong, tayang terus). Jika `end_at` diisi, wajib `end_at > start_at`. `target_all` bernilai default `true`; jika `target_all = false`, `group_ids` wajib berisi minimal 1 UUID grup valid (`400 VALIDATION_ERROR` bila kosong, `404 NOT_FOUND` bila ID grup tidak ditemukan).
-- `PATCH /api/v1/admin/schedules/:id`: Update jadwal, target (`target_all`, `group_ids`), atau nonaktifkan (`is_active: false`).
+  - Aturan: `schedule_type` bernilai default `"ONCE"`. Untuk `"ONCE"`, wajib `start_at` (ISO UTC) dan opsional `end_at > start_at`. Untuk `"WEEKLY"`, wajib `days_of_week` (`1..7`), `daily_start_time` (`00:00..23:59`), dan `daily_end_time` (`00:01..24:00`, wajib `> daily_start_time` tanpa lintas tengah malam), serta opsional `valid_from` / `valid_until` (`YYYY-MM-DD`, `valid_until >= valid_from`).
+- `PATCH /api/v1/admin/schedules/:id`: Update atribut jadwal, konversi `ONCE` <-> `WEEKLY` (mereset kolom jenis lama secara otomatis), ubah target, atau aktif/nonaktifkan.
 - `DELETE /api/v1/admin/schedules/:id`: Hapus jadwal.
 
 ### 4.9 Audit Log & Status Sistem
@@ -485,7 +493,9 @@ Membuat konten media tipe `TEXT` dari form dashboard (DEC-002, DEC-013).
 | GET/POST | `/api/v1/admin/playlists` | Clerk ADMIN/OPERATOR | Kelola playlist | FR-02 |
 | PUT | `/api/v1/admin/playlists/:id/items` | Clerk ADMIN/OPERATOR | Perbarui urutan item playlist transaksional | FR-02 |
 | PATCH | `/api/v1/admin/playlists/:id/default`| Clerk ADMIN/OPERATOR | Set playlist default | DEC-016 |
-| GET/POST | `/api/v1/admin/schedules` | Clerk ADMIN/OPERATOR | Kelola jadwal tayang & target grup/global | FR-03, FR-12, DEC-021, DEC-022 |
+| GET/POST/PATCH/DELETE | `/api/v1/admin/schedules` | Clerk ADMIN/OPERATOR | Kelola jadwal `ONCE` & `WEEKLY` serta target grup/global | FR-03, FR-12, FR-15, DEC-024, DEC-035 |
+| GET | `/api/v1/admin/schedules/timeline` | Clerk ADMIN/OPERATOR | Blok pemenang & konflik Timeline Mingguan WIB | FR-16, DEC-032, DEC-038 |
+| GET | `/api/v1/admin/schedules/preview` | Clerk ADMIN/OPERATOR | Simulasi tayangan TV/Grup/Global & alasan kalah kandidat | FR-16, DEC-032, DEC-039 |
 | GET | `/api/v1/admin/schedules/active` | Clerk ADMIN/OPERATOR | Ambil jadwal global aktif (deprecated) | FR-03, DEC-015 |
 | GET | `/api/v1/admin/audit` | Clerk ADMIN/OPERATOR | Riwayat aktivitas dan log gagal sync | FR-10, DEC-018 |
 | GET | `/api/v1/admin/system/disk` | Clerk ADMIN/OPERATOR | Informasi kapasitas penyimpanan media | DEC-018 |

@@ -50,15 +50,19 @@ Sebagai Operator, saya ingin menyusun playlist berurutan dan menjadwalkannya aga
 - FR-02: Playlist berisi urutan media dengan `position` dan `duration_sec` per item.
 - Setiap perubahan item playlist menaikkan `version` playlist secara transaksional.
 - Satu playlist dapat ditandai sebagai default (`is_default = true`) untuk ditayangkan saat tidak ada jadwal aktif (DEC-016).
-- FR-03 & FR-12: Jadwal (Schedule) terdiri dari: `name`, `playlist_id`, `start_at`, `end_at`, `priority`, `is_active`, `target_all`, serta relasi `targets` ke satu atau lebih grup TV (DEC-021).
-- Zona waktu: Waktu disimpan dalam format UTC di database, diterima dan ditampilkan dalam zona WIB (`Asia/Jakarta`) di dashboard (DEC-015).
-- Batas waktu `end_at` bersifat opsional; jika kosong jadwal tayang terus hingga dinonaktifkan (DEC-015).
+- FR-03, FR-12 & FR-15: Jadwal (Schedule) memiliki dua jenis (`schedule_type`, DEC-035):
+  - `ONCE` (sekali-jalan): memakai `start_at` (wajib, UTC) dan `end_at` (opsional, UTC).
+  - `WEEKLY` (berulang mingguan, DEC-024, DEC-036): memakai `days_of_week` (`1=Senin .. 7=Minggu`), `daily_start_time` (`00:00..23:59` WIB), `daily_end_time` (`00:01..24:00` WIB, wajib `> daily_start_time` di hari WIB yang sama tanpa lintas tengah malam), serta masa berlaku kalender WIB opsional `valid_from` dan `valid_until` (`YYYY-MM-DD` inklusif).
+- Zona waktu: Waktu disimpan secara presisi di database, diekspansi menggunakan aritmetika WIB (`Asia/Jakarta`, UTC+7), dan ditampilkan dalam WIB di dashboard (DEC-015, DEC-036).
 - Penargetan jadwal: Jadwal dengan `target_all = true` berlaku untuk seluruh TV. Jadwal dengan `target_all = false` wajib memiliki minimal satu grup target dan hanya berlaku untuk TV yang menjadi anggota salah satu grup tersebut (DEC-021).
-- Resolusi tumpang tindih jadwal aktif (DEC-022): untuk sebuah client TV pada titik waktu tertentu, server mengevaluasi seluruh jadwal yang berlaku bagi TV tersebut (`target_all = true` atau beririsan dengan grup TV) dengan kriteria `is_active = true` dan `start_at <= t < (end_at OR infinity)`. Jika terdapat lebih dari satu jadwal, pemenang ditentukan berdasarkan:
+- Resolusi tumpang tindih jadwal aktif (DEC-022, DEC-037): jadwal `ONCE` dan kemunculan (`occurrence`) konkret jadwal `WEEKLY` dievaluasi bersama pada rentang waktu target. Jika terdapat lebih dari satu kandidat aktif, pemenang ditentukan berdasarkan:
   1. `priority DESC`
   2. Spesifisitas target: jadwal grup (`target_all = false`) mengalahkan jadwal global (`target_all = true`)
-  3. `start_at DESC`
+  3. `occurrence.start_at DESC` (waktu mulai kemunculan pada hari kejadian untuk `WEEKLY`, atau `start_at` untuk `ONCE`)
   4. `created_at DESC`
+- FR-16 (Alat bantu evaluasi visual di `/schedules`, DEC-032, DEC-038, DEC-039):
+  - **Timeline Mingguan**: memvisualisasikan blok pemenang efektif selama Senin s/d Minggu pada minggu kalender nyata untuk perspektif Global atau Grup TV tertentu, menandai konflik (`+N tertimpa`), dan menyediakan dialog rincian untuk mengedit jadwal pemenang maupun yang tertimpa.
+  - **Simulator Preview Tayangan**: menyimulasikan hasil siaran pada TV, Grup TV, atau Global di titik waktu WIB mana pun beserta daftar kandidat jadwal yang kalah dan alasan kalahnya.
 - Rantai fallback default saat tidak ada jadwal aktif pada slot waktu tersebut (DEC-023):
   1. Default playlist milik grup TV tempat client tergabung yang memiliki `default_playlist_id != null`, dipilih berdasarkan `group.priority DESC` lalu `group.name ASC` (`GROUP_DEFAULT`).
   2. Default playlist global (`playlist.is_default = true`, `GLOBAL_DEFAULT`).

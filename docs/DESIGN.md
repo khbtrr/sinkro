@@ -140,3 +140,10 @@ Grid & Spacing: Base unit 4px. Container max-width 1280px.
 - **Disiplin Tanpa Nested Card**: Daftar grup dan checklist anggota TV dipisahkan memakai garis tegas `divide-y` di dalam satu kontainer `.nb-box`, menghindari tumpukan bayangan bertingkat yang mengaburkan hierarki.
 - **Satu Aksen Utama per Viewport**: Ketika daftar grup sudah ada, tombol `+ Buat Grup Baru` memakai gaya sekunder putih dan hanya `Simpan Perubahan Grup` yang memakai aksen `--color-accent` `#FF5C00` agar fokus aksi utama tidak terbelah.
 - **Navigasi Bawah Mobile**: Pada layar `<768px`, navigasi utama berpindah ke bilah bawah tetap (`min-h-[48px]`) dengan ruang `pb-24` pada konten utama sehingga seluruh menu dapat dijangkau ibu jari tanpa menutupi tombol simpan di bagian bawah form.
+
+## 14. Catatan Keputusan Visual Rilis 2.1 (R-31)
+
+- **Blok Pemenang Utuh di Timeline Mingguan**: Grid 7 kolom (`>=1024px`) merender satu blok utuh per segmen pemenang efektif disertai badge `+N tertimpa` (`#111111` pada `#E0A800`, rasio 8.79:1) alih-alih membelah kolom sempit menjadi pita paralel yang memotong teks judul jadwal.
+- **Reflow Timeline Satu Kolom di Layar Sempit**: Pada lebar `<1024px`, Timeline Mingguan beralih ke pemilih hari `Sen..Min` (`min-h-[44px]`) dengan tampilan satu hari penuh di bawahnya agar bebas geser horizontal dan mudah dibaca di tablet/ponsel piket.
+- **Hierarki Warna Blok Timeline**: Jadwal bertarget grup ditandai label `GRUP` berlatar `#FFFFFF` dan jadwal global berlatar `#F5F0E8` (keduanya berborder `2px solid #111111` dengan kontras teks >= 16.6:1), sedangkan warna sinyal `#FF5C00` tetap dicadangkan hanya untuk satu CTA utama (`+ Buat Jadwal Baru` / `Simpan Jadwal`).
+- **Panel Simulator Kontekstual**: Menggantikan banner pasif satu arah dengan kontrol simulasi langsung di atas `/schedules` sehingga operator dapat menguji dampak perubahan prioritas dan membaca alasan kekalahan kandidat tanpa berpindah halaman.

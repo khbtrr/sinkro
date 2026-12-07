@@ -36,8 +36,14 @@ erDiagram
         String id PK
         String name
         String playlist_id FK
+        String schedule_type
         DateTime start_at
         DateTime end_at
+        Int[] days_of_week
+        String daily_start_time
+        String daily_end_time
+        Date valid_from
+        Date valid_until
         Int priority
         Boolean is_active
         Boolean target_all
@@ -130,22 +136,28 @@ Index: `idx_media_type (type)`, `idx_media_created (created_at desc)`.
 `PLAYLIST_ITEM`: `id` PK, `playlist_id` FK->PLAYLIST (onDelete Cascade), `media_id` FK->MEDIA (onDelete Restrict), `position` int, `duration_sec` int. Unique: `(playlist_id, position)`.
 
 ### 2.3 SCHEDULE & SCHEDULE_TARGET
-Penjadwalan tayang (DEC-003, DEC-015, DEC-021, DEC-022). `end_at` nullable = tayang terus sampai dihentikan atau dinonaktifkan. `target_all = true` menarget seluruh TV; jika `false`, target ditentukan melalui tabel penghubung `SCHEDULE_TARGET`. Resolusi saat beberapa jadwal yang berlaku untuk TV aktif bersamaan: `priority DESC`, lalu target grup (`target_all = false`) mengalahkan global (`target_all = true`), lalu `start_at DESC`, lalu `created_at DESC`.
+Penjadwalan tayang sekali-jalan (`ONCE`) dan berulang mingguan (`WEEKLY`, DEC-003, DEC-015, DEC-021, DEC-022, DEC-024, DEC-035..037). Untuk `ONCE`, `start_at` wajib terisi dan `end_at` opsional. Untuk `WEEKLY`, `days_of_week` (`1=Senin .. 7=Minggu`), `daily_start_time` (`00:00..23:59` WIB), dan `daily_end_time` (`00:01..24:00` WIB, wajib `> daily_start_time`) wajib terisi, dengan `valid_from` / `valid_until` opsional.
 
 | Kolom | Tipe | Constraint | Keterangan |
 |:---|:---|:---|:---|
 | id | uuid | PK | Identifier unik jadwal |
 | name | text | NOT NULL | Label nama jadwal |
 | playlist_id | uuid | FK->PLAYLIST | Playlist yang ditayangkan |
-| start_at | timestamptz | NOT NULL | Waktu mulai tayang (UTC) |
-| end_at | timestamptz | NULL | Waktu selesai tayang (UTC, opsional) |
+| schedule_type | enum ScheduleType | NOT NULL, default ONCE | `ONCE` atau `WEEKLY` |
+| start_at | timestamptz | NULL | Waktu mulai tayang UTC (wajib jika `ONCE`) |
+| end_at | timestamptz | NULL | Waktu selesai tayang UTC (opsional untuk `ONCE`) |
+| days_of_week | int[] | NOT NULL, default '{}' | Daftar hari ISO `1..7` (untuk `WEEKLY`) |
+| daily_start_time | varchar(5) | NULL | Jam mulai harian WIB `HH:mm` (untuk `WEEKLY`) |
+| daily_end_time | varchar(5) | NULL | Jam selesai harian WIB `HH:mm` s/d `24:00` (untuk `WEEKLY`) |
+| valid_from | date | NULL | Tanggal mulai berlaku kalender WIB inklusif |
+| valid_until | date | NULL | Tanggal akhir berlaku kalender WIB inklusif |
 | priority | int | NOT NULL, default 0 | Bobot prioritas jadwal |
 | is_active | boolean | NOT NULL, default true | Status aktif/nonaktif |
 | target_all | boolean | NOT NULL, default true | `true` = Semua TV, `false` = Grup tertentu |
 | created_by | text | NULL | Clerk User ID pembuat |
 | created_at | timestamptz | NOT NULL, default now | Waktu dibuat |
 
-Index: `idx_schedule_window (is_active, start_at, end_at)`.
+Index: `idx_schedule_window (is_active, schedule_type, start_at, end_at)`.
 `SCHEDULE_TARGET`: composite PK `(schedule_id, group_id)`, FK ke `SCHEDULE` dan `CLIENT_GROUP` (`onDelete: Cascade`), index `(group_id)`.
 
 ### 2.4 CLIENT
@@ -278,21 +290,32 @@ model PlaylistItem {
   @@map("playlist_item")
 }
 
-model Schedule {
-  id         String           @id @default(uuid()) @db.Uuid
-  name       String
-  playlistId String           @map("playlist_id") @db.Uuid
-  startAt    DateTime         @map("start_at") @db.Timestamptz
-  endAt      DateTime?        @map("end_at") @db.Timestamptz
-  priority   Int              @default(0)
-  isActive   Boolean          @default(true) @map("is_active")
-  targetAll  Boolean          @default(true) @map("target_all")
-  createdBy  String?          @map("created_by")
-  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz
-  playlist   Playlist         @relation(fields: [playlistId], references: [id], onDelete: Cascade)
-  targets    ScheduleTarget[]
+enum ScheduleType {
+  ONCE
+  WEEKLY
+}
 
-  @@index([isActive, startAt, endAt])
+model Schedule {
+  id             String           @id @default(uuid()) @db.Uuid
+  name           String
+  playlistId     String           @map("playlist_id") @db.Uuid
+  scheduleType   ScheduleType     @default(ONCE) @map("schedule_type")
+  startAt        DateTime?        @map("start_at") @db.Timestamptz
+  endAt          DateTime?        @map("end_at") @db.Timestamptz
+  daysOfWeek     Int[]            @default([]) @map("days_of_week")
+  dailyStartTime String?          @map("daily_start_time") @db.VarChar(5)
+  dailyEndTime   String?          @map("daily_end_time") @db.VarChar(5)
+  validFrom      DateTime?        @map("valid_from") @db.Date
+  validUntil     DateTime?        @map("valid_until") @db.Date
+  priority       Int              @default(0)
+  isActive       Boolean          @default(true) @map("is_active")
+  targetAll      Boolean          @default(true) @map("target_all")
+  createdBy      String?          @map("created_by")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  playlist       Playlist         @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  targets        ScheduleTarget[]
+
+  @@index([isActive, scheduleType, startAt, endAt])
   @@map("schedule")
 }
 
